@@ -1,0 +1,11 @@
+Modules/ShapeIntelligence/Sources/ShapeIntelligence.swift
+Modules/ShapeIntelligence/Tests/ShapeIntelligenceTests.swift
+Modules/RouteCore/Sources/RouteCore.swift
+Modules/RouteCore/Tests/RouteCoreTests.swift
+Modules/PrivacyKit/Sources/PrivacyKit.swift
+Modules/PrivacyKit/Tests/PrivacyKitTests.swift
+Modules/ShareKit/Sources/ShareKit.swift
+Modules/ShareKit/Tests/ShareKitTests.swift
+.notdone/proofs/SR-ROUTE-ML-T01/**
+
+Note: concurrent pre-existing DesignSystem worktree changes were observed and not modified by this task.

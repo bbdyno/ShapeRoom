@@ -1,0 +1,12 @@
+Modules/DesignSystem/Sources/DesignSystem.swift
+Modules/DesignSystem/Sources/Tokens/SRTokens.swift
+Modules/DesignSystem/Sources/Components/SRComponents.swift
+Modules/DesignSystem/Tests/DesignSystemTests.swift
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/baseline-implementation.txt
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/model-attestation-implementation.json
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/test-commands-implementation.md
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/exit-codes-implementation.json
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/changed-files-implementation.txt
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/self-verification-implementation.md
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/handoff-implementation.md
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/final-status-implementation.txt

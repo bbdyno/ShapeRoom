@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "goal_id": "FIXTURE-GOAL",
+  "required": ["one", "two"],
+  "external_evidence_required": false,
+  "allowed_final_states": ["LOCAL_MVP_COMPLETE"]
+}

@@ -1,0 +1,4 @@
+task=SR-PRODUCT-T01
+baseline_commit=6aa09e4
+worktree=/Users/bbdyno/Repository/ShareRoom
+human_verification=false

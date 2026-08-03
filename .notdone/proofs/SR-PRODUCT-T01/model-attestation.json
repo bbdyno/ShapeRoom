@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-PRODUCT-T01",
+  "baseline_commit": "6aa09e4c90c6a673eb835c88c912df15c2add3e5",
+  "strategy_research_agent": "PRODUCT_PLANNER",
+  "strategy_research_model": "gpt-5.6-sol",
+  "strategy_research_reasoning": "xhigh",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "scribe_model": "gpt-5.6-terra",
+  "scribe_reasoning": "high",
+  "human_verification": false,
+  "scope": ["Documentation/Product/**", "Documentation/Research/**", ".notdone/proofs/SR-PRODUCT-T01/**"]
+}

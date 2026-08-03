@@ -1,0 +1,11 @@
+{
+  "agent_name": "IOS_APP_WORKER",
+  "task_id": "SR-IOS-APP-T01-I",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "baseline_commit": "556390b89ffe160d54508ca4d4a276457bd9ed69",
+  "approved_plan_sha256": "ad47e5f1a0b768d3ea9c1aa2b99faf3533638723aa11d1eb888b13ef8600de80",
+  "human_verification": false
+}

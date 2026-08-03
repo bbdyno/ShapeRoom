@@ -1,0 +1,27 @@
+SR-HARNESS-T01-FIX2 bounded stdout capture
+
+sh -n Harness/shaperoom-harness scripts/harness/lib.sh Harness/tests/test_shaperoom_harness.sh: exit=0
+Harness/tests/test_shaperoom_harness.sh: harness tests: PASS, exit=0
+Harness/shaperoom-harness preflight: PASS, exit=0
+all-PASS fixture run-next: NO_READY_TASK, exit=1
+all-PASS fixture run-goal: PASS with attempts=[], exit=0
+READY FIXTURE-VALID fixture reconcile: INCOMPLETE, exit=1
+READY FIXTURE-VALID fixture run-goal: INCOMPLETE with attempt+pending, exit=1
+READY FIXTURE-VALID fixture verify-all: INCOMPLETE, exit=1
+READY FIXTURE-VALID fixture cleanup-worktrees: PASS, exit=0
+Harness/shaperoom-harness verify-task --task SR-HARNESS-T01: PASS, exit=0
+Harness/shaperoom-harness create-worktrees: PASS, exit=0
+Harness/shaperoom-harness cleanup-worktrees: PASS, exit=0
+Harness/shaperoom-harness collect-proof --task SR-HARNESS-T01: PASS, exit=0
+repeated collect-proof --task SR-HARNESS-T01: PASS/idempotent, exit=0
+git diff --check: exit=0
+
+FIX2 controlled status assertions: all-PASS run-next=1/NO_READY_TASK,
+all-PASS run-goal=0/PASS/empty attempts, READY reconcile/run-goal/verify-all=1,
+READY cleanup=0.
+All lifecycle status mappings are fixture-only; TEMP-READY clone simulation=0.
+Preserved regressions: forbidden run-next/run-goal=3, dirty
+run-next/run-goal=3, allowed write=1, default baseline=0, explicit mismatch=3,
+old production gate scan=0.
+
+Full bounded structured verification is retained in verification.json.

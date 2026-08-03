@@ -1,0 +1,1 @@
+PASS: stable tab identifiers tab.create, tab.run, tab.rooms, tab.me; Demo controls and result identifiers; paywall.dismiss, privacy.preview, and a reachable recoverable retry identifier are present. Demo uses discrete state updates and no required animation.

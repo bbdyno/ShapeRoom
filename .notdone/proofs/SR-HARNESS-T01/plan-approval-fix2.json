@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-HARNESS-T01-FIX2-G",
+  "approval_status": "PLAN_APPROVED",
+  "plan_path": "Documentation/ExecutionPlans/SR-HARNESS-T01-FIX2.md",
+  "plan_sha256": "384dfa18b8a4b53c79f330b1b8858f82fd6e6afaea2b80e5f79e9a9923c5ee9e",
+  "approved_by": "CONTRACT_REVIEWER",
+  "approved_model": "gpt-5.6-sol",
+  "approved_reasoning": "xhigh",
+  "planning_baseline": "a12274f5d4d2e5043a04fe81361eeb1de443d728",
+  "worker_baseline": "PENDING_GATE_COMMIT",
+  "human_verification": false
+}

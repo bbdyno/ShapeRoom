@@ -1,0 +1,16 @@
+Documentation/Design/UXPrinciples.v0.1.md
+Documentation/Design/VisualDirection.v0.1.md
+Documentation/Design/NavigationAndScreens.v0.1.md
+Documentation/Design/DesignTokens.v0.1.md
+Documentation/Design/StateAccessibilityMotion.v0.1.md
+.notdone/proofs/SR-DESIGN-T01/baseline.txt
+.notdone/proofs/SR-DESIGN-T01/changed-files.txt
+.notdone/proofs/SR-DESIGN-T01/exit-codes.json
+.notdone/proofs/SR-DESIGN-T01/final-status.txt
+.notdone/proofs/SR-DESIGN-T01/handoff.md
+.notdone/proofs/SR-DESIGN-T01/model-attestation.json
+.notdone/proofs/SR-DESIGN-T01/self-verification.md
+.notdone/proofs/SR-DESIGN-T01/stderr.log
+.notdone/proofs/SR-DESIGN-T01/stdout.log
+.notdone/proofs/SR-DESIGN-T01/test-commands.md
+.notdone/proofs/SR-DESIGN-T01/verification.json

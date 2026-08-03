@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-G0-T01",
+  "result": "PASS",
+  "gate_baseline": "77b941f565ce7efb83c4a79178e26ad4076cb0e6",
+  "implementation_commit": "ba1bed8830501c1aa718eebc32a081d6a60ab81e",
+  "approved_plan_sha256": "938d57b40963d43b02e101897c5d9e5274b8c1b80374ffd90cb4ba8ccec5d1dc",
+  "worker_model": "gpt-5.6-terra",
+  "worker_reasoning": "high",
+  "independent_verifier": "gpt-5.6-sol:xhigh",
+  "automated_verification": "PASS",
+  "human_verification": false
+}

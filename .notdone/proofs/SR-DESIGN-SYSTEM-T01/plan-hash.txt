@@ -1,0 +1,1 @@
+404bc24e27b3a94a82a1bf8ead9f235953ee0f08da46ce93d6a6164d02a2b173  Documentation/ExecutionPlans/SR-DESIGN-SYSTEM-T01.md

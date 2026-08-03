@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-MODEL-T02",
+  "agent_name": "ROOT_ORCHESTRATOR",
+  "requested_model": "gpt-5.6-sol",
+  "resolved_model": "gpt-5.6-sol",
+  "requested_reasoning": "xhigh",
+  "resolved_reasoning": "xhigh",
+  "routing_override": {
+    "implementation_model": "gpt-5.6-terra",
+    "implementation_reasoning": "high",
+    "source": "explicit user instruction"
+  },
+  "human_verification": false,
+  "result": "PASS"
+}

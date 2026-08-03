@@ -1,0 +1,9 @@
+{
+  "root_tuist_generate": 0,
+  "verify_local_mvp_scheme_wide": 0,
+  "post_verification_contract_scan": 0,
+  "git_diff_check": 0,
+  "artifact_png_signature": 0,
+  "artifact_sha256_match": 0,
+  "final_result": "SELF_VERIFIED_PASS_PENDING_SOL"
+}

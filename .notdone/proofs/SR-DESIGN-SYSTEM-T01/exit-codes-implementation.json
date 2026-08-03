@@ -1,0 +1,8 @@
+{
+  "tuist_generate": 0,
+  "design_system_test_initial": 65,
+  "design_system_test_after_fix": 0,
+  "forbidden_import_scan": 0,
+  "git_diff_check": 0,
+  "final_result": "SELF_VERIFIED_PASS_PENDING_SOL"
+}

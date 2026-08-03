@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "route_ml_target_builds": "pass",
+  "static_contract_scan": "pass",
+  "diff_check": "pass",
+  "initial_full_suite": "blocked_by_out_of_scope_DesignSystem_compile_error",
+  "uuid_regression_retry": "pass",
+  "g0_bootstrap_retry": "pass",
+  "human_verification": false
+}

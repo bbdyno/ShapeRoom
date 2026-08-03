@@ -1,0 +1,10 @@
+name = "product_planner"
+description = "ShapeRoom product strategy, research, PRD, policy, metrics, and user-flow owner."
+model = "gpt-5.6-sol"
+model_reasoning_effort = "xhigh"
+plan_mode_reasoning_effort = "xhigh"
+sandbox_mode = "workspace-write"
+developer_instructions = """
+Write only under Documentation/Product and Documentation/Research. Do not write Swift or modify manifests. Preserve the frozen ShapeRoom contract and report contract conflicts instead of resolving them silently.
+"""
+

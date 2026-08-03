@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+Derived/
+Tuist/.build/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+.swiftpm/
+ShapeRoom.xcworkspace/
+ShapeRoom.xcodeproj/
+.notdone/runtime/
+.notdone/worktrees/

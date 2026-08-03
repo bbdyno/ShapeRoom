@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "agent_name": "design_director_wave1",
+  "task_id": "SR-DESIGN-T01",
+  "requested_model": "gpt-5.6-sol",
+  "resolved_model": "gpt-5.6-sol",
+  "requested_reasoning": "xhigh",
+  "resolved_reasoning": "xhigh",
+  "plan_mode": false,
+  "sandbox_mode": "workspace-write",
+  "baseline_commit": "6aa09e4c90c6a673eb835c88c912df15c2add3e5",
+  "worktree": "/Users/bbdyno/Repository/ShareRoom",
+  "allowed_paths": [
+    "Documentation/Design/**",
+    ".notdone/proofs/SR-DESIGN-T01/**"
+  ],
+  "fallback_or_deviation": false
+}

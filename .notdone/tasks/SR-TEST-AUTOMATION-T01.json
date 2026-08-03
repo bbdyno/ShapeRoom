@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-TEST-AUTOMATION-T01",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "PASS",
+  "dependencies": ["SR-IOS-APP-T01"],
+  "command": "scripts/verification/verify_local_mvp.sh --artifacts .notdone/proofs/SR-TEST-AUTOMATION-T01/artifacts",
+  "verification_commands": ["scripts/verification/scan_contracts.sh", "scripts/verification/verify_local_mvp.sh --artifacts .notdone/proofs/SR-TEST-AUTOMATION-T01/artifacts", "git diff --check"],
+  "allowed_paths": [
+    "Tests/IntegrationTests/**", "Tests/UITests/**", "scripts/verification/**",
+    "Documentation/Verification/**",
+    "Documentation/Integration/ManifestChangeRequests/SR-TEST-AUTOMATION-T01.md",
+    ".notdone/proofs/SR-TEST-AUTOMATION-T01/**"
+  ],
+  "required_verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-TEST-AUTOMATION-T01"
+}

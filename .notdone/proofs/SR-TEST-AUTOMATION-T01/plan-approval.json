@@ -1,0 +1,7 @@
+{
+  "schema_version": 1, "task_id": "SR-TEST-AUTOMATION-T01", "status": "PLAN_APPROVED",
+  "plan_sha256": "7838f4b8aa82e9d1593b51d2cf49638f5e01ed8fb7272bb1b0067a737b1e02f2",
+  "approved_by": "CONTRACT_REVIEWER", "approved_model": "gpt-5.6-sol", "approved_reasoning": "xhigh",
+  "approved_at": "2026-08-03T16:12:08Z", "approved_baseline": "37346a4a844c4c9eb1b8e1e9e77604b2a09f0109", "human_verification": false,
+  "root_manifest_subtask": "pre-approved after worker emits exact request"
+}

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "scenarios": [
+    {"id":"free-standard-fourth","category":"free_standard_quota","inputs":{"projectsThisMonth":4,"refinements":3},"expected":{"allowed":false,"freeAlternative":"one candidate"}},
+    {"id":"precision-trial","category":"pro_precision_entitlement","inputs":{"precisionTrialsUsed":0,"pro":false},"expected":{"allowed":true,"candidateCount":3}},
+    {"id":"guest-pass","category":"guest_route_pass","inputs":{"hostPro":true,"memberPro":false},"expected":{"allowed":true,"paywall":false}},
+    {"id":"received-follow","category":"received_follow_free","inputs":{"received":true},"expected":{"allowed":true,"paywall":false}},
+    {"id":"privacy-normalized","category":"privacy_mask","inputs":{"points":[[0.0,0.0],[1.0,1.0]]},"expected":{"containsSamples":false}},
+    {"id":"invalid-shape","category":"route_validation","inputs":{"points":[[-0.1,0.0]]},"expected":{"valid":false}},
+    {"id":"corrupt-capsule","category":"corrupt_capsule","inputs":{"schemaVersion":99},"expected":{"saved":false}},
+    {"id":"offline-room","category":"offline_room","inputs":{"offline":true},"expected":{"localPending":true}},
+    {"id":"duplicate-completion","category":"duplicate_completion","inputs":{"completionID":"00000000-0000-0000-0000-000000000010"},"expected":{"celebrations":1}},
+    {"id":"icloud-unavailable","category":"icloud_unavailable","inputs":{"icloudAvailable":false},"expected":{"demoAvailable":true}}
+  ]
+}

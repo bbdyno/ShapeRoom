@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "FIXTURE-BAD",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "READY",
+  "dependencies": [],
+  "command": "true",
+  "verification_commands": ["true"],
+  "allowed_paths": ["Harness/tests/fixtures/**"],
+  "required_verifier": "TEST_VERIFIER",
+  "proof_path": ".notdone/proofs/FIXTURE-BAD",
+  "unexpected": "reject-me"
+}

@@ -1,0 +1,7 @@
+baseline_commit=408507844c8be374912e8b1f6a12918c2f7081b4
+current_head=408507844c8be374912e8b1f6a12918c2f7081b4
+branch=main
+worktree=/Users/bbdyno/Repository/ShareRoom
+fix_id=SR-HARNESS-T01-FIX2-I
+approved_fix_plan_sha256=384dfa18b8a4b53c79f330b1b8858f82fd6e6afaea2b80e5f79e9a9923c5ee9e
+original_plan_sha256=04b4fa2d54e8d50d9ec5c68f9f73df8e3d1a4e0c8ec39ee83914ba5e4b89fc59

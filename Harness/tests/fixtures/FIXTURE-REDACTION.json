@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "task_id": "FIXTURE-REDACTION",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "READY_TO_IMPLEMENT",
+  "dependencies": [],
+  "command": "true",
+  "verification_commands": ["Harness/tests/fixtures/emit-secret.sh"],
+  "allowed_paths": ["Harness/tests/fixtures/**", ".notdone/proofs/FIXTURE-REDACTION/**"],
+  "required_verifier": "TEST_VERIFIER",
+  "proof_path": ".notdone/proofs/FIXTURE-REDACTION"
+}

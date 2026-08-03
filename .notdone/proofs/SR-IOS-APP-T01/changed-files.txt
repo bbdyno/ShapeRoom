@@ -1,0 +1,13 @@
+App/RootView.swift
+Modules/AppCore/Sources/AppCore.swift
+Modules/WorkoutTracking/Sources/WorkoutTracking.swift
+Modules/PurchaseKit/Sources/PurchaseKit.swift
+Modules/AfterpaceBridge/Sources/AfterpaceBridge.swift
+Modules/FeatureOnboarding/Sources/FeatureOnboarding.swift
+Modules/FeatureCreate/Sources/FeatureCreate.swift
+Modules/FeatureRun/Sources/FeatureRun.swift
+Modules/FeatureRooms/Sources/FeatureRooms.swift
+Modules/FeatureResult/Sources/FeatureResult.swift
+Modules/FeaturePaywall/Sources/FeaturePaywall.swift
+Modules/FeatureProfile/Sources/FeatureProfile.swift
+.notdone/proofs/SR-IOS-APP-T01/**

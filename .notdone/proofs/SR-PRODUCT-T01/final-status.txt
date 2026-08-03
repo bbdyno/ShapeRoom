@@ -1,0 +1,1 @@
+PASS: product documentation package written with automated whitespace validation only.

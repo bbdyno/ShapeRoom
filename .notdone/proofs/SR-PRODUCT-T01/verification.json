@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-PRODUCT-T01",
+  "baseline_commit": "6aa09e4c90c6a673eb835c88c912df15c2add3e5",
+  "command": "git diff --check",
+  "exit_code": 0,
+  "result": "PASS",
+  "human_verification": false,
+  "source_count": 4,
+  "product_files": 6
+}

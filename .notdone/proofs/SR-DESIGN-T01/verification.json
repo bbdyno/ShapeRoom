@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-DESIGN-T01",
+  "baseline_commit": "6aa09e4c90c6a673eb835c88c912df15c2add3e5",
+  "result": "WORKER_PASS",
+  "checks": {
+    "five_required_documents": true,
+    "fixed_product_contract_preserved": true,
+    "create_run_rooms_me_specified": true,
+    "swiftui_tokens_specified": true,
+    "accessibility_motion_privacy_paywall_demo_specified": true,
+    "human_verification_required": false,
+    "git_diff_check_exit_code": 0
+  },
+  "required_independent_verifier": "ROOT_ORCHESTRATOR:gpt-5.6-sol:xhigh"
+}

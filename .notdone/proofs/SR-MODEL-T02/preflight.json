@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-MODEL-T02",
+  "model": "gpt-5.6-terra",
+  "visibility": "list",
+  "default_reasoning_level": "medium",
+  "supported_reasoning_levels": ["low", "medium", "high", "xhigh", "max", "ultra"],
+  "selected_reasoning_level": "high",
+  "project_worker_configs": 7,
+  "historical_luna_proofs_preserved": true,
+  "human_verification": false,
+  "result": "PASS"
+}

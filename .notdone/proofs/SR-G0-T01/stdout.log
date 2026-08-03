@@ -1,0 +1,6 @@
+tuist generate --no-open: PASS
+resolved simulator: iPhone 17 Pro (ACAF054E-A2F6-4925-A418-46A3B27F7CBD)
+xcodebuild build-for-testing: TEST BUILD SUCCEEDED
+xcodebuild test-without-building: TEST EXECUTE SUCCEEDED
+Harness/tests/test_g0_bootstrap.sh: G0 bootstrap: PASS
+

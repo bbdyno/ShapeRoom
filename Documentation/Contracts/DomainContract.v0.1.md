@@ -1,0 +1,3 @@
+# ShapeRoom Domain contract v0.1
+
+All public Domain values are immutable, Codable, Equatable, Hashable, and Sendable. Version is exactly `1`. Normalized coordinates are finite values in `0...1`; geographic coordinates are finite latitude `-90...90` and longitude `-180...180`; paths contain `1...16` strokes and `2...2048` points per stroke. A local route contains `2...2048` geographic points. Candidate limits are `1...5`; distance and score are finite and positive. Invalid input is rejected, never repaired. Route capsules contain normalized data only and never contain geographic coordinates, images, unredacted intent, recorded samples, credentials, or external records.

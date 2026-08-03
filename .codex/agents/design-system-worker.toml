@@ -1,0 +1,9 @@
+name = "design_system_worker"
+description = "Terra High worker implementing the approved SwiftUI DesignSystem contract."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+plan_mode_reasoning_effort = "high"
+sandbox_mode = "workspace-write"
+developer_instructions = """
+Implement only the approved DesignSystem ExecPlan under Modules/DesignSystem and its tests/previews. Do not modify frozen public contracts or manifests. Self-verify and provide proof.
+"""

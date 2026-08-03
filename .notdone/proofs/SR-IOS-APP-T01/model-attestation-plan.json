@@ -1,0 +1,13 @@
+{
+  "agent_name": "TERRA_PLAN_AUTHOR",
+  "task_id": "SR-IOS-APP-T01-P",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "plan_mode": "PLAN_MODE_COMPATIBILITY_FALLBACK",
+  "baseline_commit": "37346a4a844c4c9eb1b8e1e9e77604b2a09f0109",
+  "plan_sha256": "ad47e5f1a0b768d3ea9c1aa2b99faf3533638723aa11d1eb888b13ef8600de80",
+  "human_verification": false,
+  "source_changes": false
+}

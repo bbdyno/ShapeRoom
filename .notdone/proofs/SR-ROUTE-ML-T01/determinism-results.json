@@ -1,0 +1,6 @@
+{
+  "template_paths": "stable fixed UUIDs and coordinates",
+  "synthetic_provider": "FNV-1a-derived UUID and fixed projection",
+  "demo_fixture": "Heart, standard, one candidate, anchor 0/0, 1000m",
+  "capability_policy": { "free_standard": [1], "pro_standard_and_enhanced": [3,4,5], "precision_trial_enhanced": [1] }
+}

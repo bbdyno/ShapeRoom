@@ -1,0 +1,8 @@
+Documentation/ExecutionPlans/SR-CLOUDKIT-T01.md
+.notdone/proofs/SR-CLOUDKIT-T01/baseline.txt
+.notdone/proofs/SR-CLOUDKIT-T01/changed-files.txt
+.notdone/proofs/SR-CLOUDKIT-T01/exit-codes.json
+.notdone/proofs/SR-CLOUDKIT-T01/model-attestation.json
+.notdone/proofs/SR-CLOUDKIT-T01/plan-hash.txt
+.notdone/proofs/SR-CLOUDKIT-T01/request-snapshot.md
+.notdone/proofs/SR-CLOUDKIT-T01/self-verification.md

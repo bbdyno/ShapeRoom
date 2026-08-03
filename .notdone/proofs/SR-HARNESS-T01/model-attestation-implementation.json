@@ -1,0 +1,23 @@
+{
+  "agent_name": "HARNESS_WORKER",
+  "fix_id": "SR-HARNESS-T01-FIX2-I",
+  "task_id": "SR-HARNESS-T01",
+  "approved_plan_sha256": "384dfa18b8a4b53c79f330b1b8858f82fd6e6afaea2b80e5f79e9a9923c5ee9e",
+  "requested_model": "gpt-5.6-luna",
+  "resolved_model": "gpt-5.6-luna",
+  "requested_reasoning": "max",
+  "resolved_reasoning": "max",
+  "human_verification": false,
+  "plan_mode": "implementation-after-approved-plan",
+  "execution_route": "codex-exec",
+  "sandbox_mode": "workspace-write",
+  "baseline_commit": "408507844c8be374912e8b1f6a12918c2f7081b4",
+  "current_head": "408507844c8be374912e8b1f6a12918c2f7081b4",
+  "worktree": "/Users/bbdyno/Repository/ShareRoom",
+  "allowed_paths": [
+    "Harness/tests/test_shaperoom_harness.sh",
+    "Harness/tests/fixtures/**",
+    ".notdone/proofs/SR-HARNESS-T01/**"
+  ],
+  "attested_at": "2026-08-03T15:07:12Z"
+}

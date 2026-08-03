@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "agent_name": "TERRA_PLAN_AUTHOR",
+  "task_id": "SR-DESIGN-SYSTEM-T01-P",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "plan_mode": "compatibility-fallback-read-only",
+  "sandbox_mode": "workspace-write-plan-proof-only",
+  "baseline_commit": "37346a4",
+  "worktree": "/Users/bbdyno/Repository/ShareRoom",
+  "allowed_paths": [
+    "Documentation/ExecutionPlans/SR-DESIGN-SYSTEM-T01.md",
+    ".notdone/proofs/SR-DESIGN-SYSTEM-T01/**"
+  ],
+  "implementation_model": "gpt-5.6-terra",
+  "implementation_reasoning": "high",
+  "verifier_model": "gpt-5.6-sol",
+  "verifier_reasoning": "xhigh",
+  "human_verification": false,
+  "fallback_or_deviation": "PLAN_MODE_COMPATIBILITY_FALLBACK; user-authorized Terra High routing override"
+}

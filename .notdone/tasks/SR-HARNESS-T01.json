@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-HARNESS-T01",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "PASS",
+  "dependencies": ["SR-MODEL-T01"],
+  "command": "Harness/tests/test_shaperoom_harness.sh",
+  "verification_commands": [
+    "sh -n Harness/shaperoom-harness scripts/harness/lib.sh",
+    "Harness/tests/test_shaperoom_harness.sh",
+    "Harness/shaperoom-harness preflight",
+    "Harness/shaperoom-harness verify-task --task SR-HARNESS-T01",
+    "Harness/shaperoom-harness collect-proof --task SR-HARNESS-T01"
+  ],
+  "allowed_paths": [
+    "Harness/**",
+    "scripts/harness/**",
+    ".notdone/proofs/SR-HARNESS-T01/**"
+  ],
+  "required_verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-HARNESS-T01"
+}

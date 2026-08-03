@@ -1,0 +1,6 @@
+SR-HARNESS-T01-FIX2 bounded stderr capture
+
+The root-safe command matrix completed without unexpected stderr output. All
+lifecycle status assertions were fixture-only; controlled fixture assertions,
+the TEMP-READY clone simulation, and preserved fail-closed assertions were
+captured by the test suite; no secret values were recorded.

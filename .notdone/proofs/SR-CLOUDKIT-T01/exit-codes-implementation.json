@@ -1,0 +1,8 @@
+{
+  "tuist_generate": 0,
+  "room_data_cloud_data_tests": 0,
+  "forbidden_integration_scan": 0,
+  "public_untyped_data_scan": 0,
+  "git_diff_check": 0,
+  "final_result": "SELF_VERIFIED_PASS_PENDING_SOL"
+}

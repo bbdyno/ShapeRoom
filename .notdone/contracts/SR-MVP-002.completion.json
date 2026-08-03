@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "goal_id": "SR-MVP-002",
+  "required": [
+    "model-routing-config",
+    "custom-agents",
+    "approved-execplans",
+    "tuist-generate",
+    "simulator-build",
+    "demo-create-route-run-result",
+    "mock-room-challenge",
+    "free-pro-policy",
+    "route-capsule",
+    "privacy-mask",
+    "unit-tests",
+    "integration-tests",
+    "proof-reconciliation"
+  ],
+  "external_evidence_required": false,
+  "allowed_final_states": [
+    "LOCAL_MVP_COMPLETE",
+    "BLOCKED_MODEL_PROFILE_UNAVAILABLE",
+    "BLOCKED_WITH_EXACT_CAUSE"
+  ]
+}
+

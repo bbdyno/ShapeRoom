@@ -1,0 +1,8 @@
+{
+  "shell_syntax": 0,
+  "static_contract_scan": 0,
+  "fixture_json_validation": 0,
+  "git_diff_check": 0,
+  "xctest_xcuitest": "NOT_RUN_ROOT_MANIFEST_REQUIRED",
+  "final_result": "READY_FOR_ROOT_MANIFEST"
+}

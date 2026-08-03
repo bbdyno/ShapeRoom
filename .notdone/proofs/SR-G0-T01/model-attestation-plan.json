@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-G0-T01-P",
+  "agent_name": "TERRA_PLAN_AUTHOR",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "plan_mode": "compatibility-fallback-read-only",
+  "sandbox_mode": "read-only",
+  "baseline_commit": "5f7e749de0f5521df9aea9bbd7233049fa563261",
+  "approved_plan_sha256": "938d57b40963d43b02e101897c5d9e5274b8c1b80374ffd90cb4ba8ccec5d1dc",
+  "human_verification": false
+}

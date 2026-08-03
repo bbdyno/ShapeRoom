@@ -1,0 +1,40 @@
+{
+  "task_id": "SR-MODEL-T01",
+  "status": "PASS_WITH_PLAN_MODE_COMPATIBILITY_FALLBACK",
+  "codex_version": "codex-cli 0.146.0-alpha.3.1",
+  "parent": {
+    "requested_model": "gpt-5.6-sol",
+    "resolved_model": "gpt-5.6-sol",
+    "requested_reasoning": "xhigh",
+    "resolved_reasoning": "xhigh"
+  },
+  "luna": {
+    "catalog_status": "available",
+    "slug": "gpt-5.6-luna",
+    "visibility": "list",
+    "supported_in_api": true,
+    "supported_reasoning": ["low", "medium", "high", "xhigh", "max"],
+    "custom_agent_reasoning": "max",
+    "runtime_strategy": "custom agent TOML or explicit Codex CLI model/effort override",
+    "execution_route": "codex-exec",
+    "plan_route": "app-server collaborationMode=plan"
+  },
+  "plan_mode": {
+    "available_in_interactive_clients": true,
+    "direct_subagent_spawn_override_exposed_in_current_surface": false,
+    "app_server_plan_mode_verified": true,
+    "fallback": "external Luna plan/worker route plus mandatory Sol gate; no model fallback",
+    "plan_mode_reasoning_effort": "xhigh"
+  },
+  "capabilities": {
+    "project_scoped_custom_agents": true,
+    "multi_agent_feature": "stable-enabled",
+    "max_concurrent_threads_per_session": 5,
+    "interrupt_message": true,
+    "git_worktree": true,
+    "tuist": "4.202.6",
+    "xcode": "26.6 (17F113)",
+    "notdone_cli": "unavailable; local compatibility harness required"
+  },
+  "deviations": ["PLAN_MODE_COMPATIBILITY_FALLBACK", "NOTDONE_CLI_COMPATIBILITY_ADAPTER"]
+}

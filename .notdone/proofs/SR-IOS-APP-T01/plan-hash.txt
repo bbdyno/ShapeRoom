@@ -1,0 +1,5 @@
+algorithm: sha256
+file: Documentation/ExecutionPlans/SR-IOS-APP-T01.md
+sha256: ad47e5f1a0b768d3ea9c1aa2b99faf3533638723aa11d1eb888b13ef8600de80
+planning_baseline: 37346a4a844c4c9eb1b8e1e9e77604b2a09f0109
+line_count: 235

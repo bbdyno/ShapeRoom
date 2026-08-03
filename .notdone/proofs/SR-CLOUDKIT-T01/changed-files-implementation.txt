@@ -1,0 +1,12 @@
+Modules/RoomData/Sources/RoomData.swift
+Modules/RoomData/Tests/RoomDataTests.swift
+Modules/CloudData/Sources/CloudData.swift
+Modules/CloudData/Tests/CloudDataTests.swift
+.notdone/proofs/SR-CLOUDKIT-T01/baseline-implementation.txt
+.notdone/proofs/SR-CLOUDKIT-T01/model-attestation-implementation.json
+.notdone/proofs/SR-CLOUDKIT-T01/test-commands-implementation.md
+.notdone/proofs/SR-CLOUDKIT-T01/exit-codes-implementation.json
+.notdone/proofs/SR-CLOUDKIT-T01/changed-files-implementation.txt
+.notdone/proofs/SR-CLOUDKIT-T01/self-verification-implementation.md
+.notdone/proofs/SR-CLOUDKIT-T01/handoff-implementation.md
+.notdone/proofs/SR-CLOUDKIT-T01/final-status-implementation.txt

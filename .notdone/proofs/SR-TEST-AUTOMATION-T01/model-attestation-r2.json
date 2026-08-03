@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "agent_name": "TERRA_TEST_AUTOMATION_WORKER",
+  "task_id": "SR-TEST-AUTOMATION-T01",
+  "revision": "R2",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "sandbox_mode": "workspace-write",
+  "baseline_commit": "cec3e529093a78ef15df02b8d1ca0101eedf43a4",
+  "approved_plan_sha256": "7838f4b8aa82e9d1593b51d2cf49638f5e01ed8fb7272bb1b0067a737b1e02f2",
+  "human_verification": false
+}

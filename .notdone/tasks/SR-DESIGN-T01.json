@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-DESIGN-T01",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "PASS",
+  "dependencies": ["SR-G0-T01"],
+  "command": "test -f Documentation/Design/UXPrinciples.v0.1.md -a -f Documentation/Design/DesignTokens.v0.1.md",
+  "verification_commands": [
+    "rg -n 'Create|Run|Rooms|Me|accessibility|motion' Documentation/Design",
+    "git diff --check"
+  ],
+  "allowed_paths": [
+    "Documentation/Design/**",
+    ".notdone/proofs/SR-DESIGN-T01/**"
+  ],
+  "required_verifier": "ROOT_ORCHESTRATOR:gpt-5.6-sol:xhigh",
+  "proof_path": ".notdone/proofs/SR-DESIGN-T01"
+}

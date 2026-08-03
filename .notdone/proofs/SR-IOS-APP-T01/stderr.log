@@ -1,0 +1,1 @@
+Initial G0 bootstrap compile failure: owned tests referenced removed bootstrap boundary markers. Markers were restored as compatibility declarations; retry passed.

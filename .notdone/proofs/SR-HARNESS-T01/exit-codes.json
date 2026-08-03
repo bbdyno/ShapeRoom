@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "408507844c8be374912e8b1f6a12918c2f7081b4",
+  "approved_fix_plan_sha256": "384dfa18b8a4b53c79f330b1b8858f82fd6e6afaea2b80e5f79e9a9923c5ee9e",
+  "commands": {
+    "sh -n Harness/shaperoom-harness scripts/harness/lib.sh Harness/tests/test_shaperoom_harness.sh": 0,
+    "Harness/tests/test_shaperoom_harness.sh": 0,
+    "Harness/shaperoom-harness preflight": 0,
+    "Harness/shaperoom-harness verify-task --task SR-HARNESS-T01": 0,
+    "Harness/shaperoom-harness create-worktrees": 0,
+    "Harness/shaperoom-harness cleanup-worktrees": 0,
+    "Harness/shaperoom-harness collect-proof --task SR-HARNESS-T01": 0,
+    "Harness/shaperoom-harness collect-proof --task SR-HARNESS-T01 (repeat)": 0,
+    "git diff --check": 0,
+    "TEMP-READY clone suite simulation": 0
+  },
+  "fix2_fixture_status_cases": {
+    "all-PASS fixture run-next": 1,
+    "all-PASS controlled run-goal": 0,
+    "READY FIXTURE-VALID controlled reconcile": 1,
+    "READY FIXTURE-VALID controlled run-goal": 1,
+    "READY FIXTURE-VALID controlled verify-all": 1,
+    "READY FIXTURE-VALID cleanup-worktrees": 0
+  },
+  "preserved_regressions": {
+    "fixture preflight without baseline override": 0,
+    "explicit mismatched baseline override": 3,
+    "run-next actual-worktree forbidden write": 3,
+    "run-goal actual-worktree forbidden write": 3,
+    "run-next dirty managed worktree before execution": 3,
+    "run-goal dirty managed worktree before execution": 3,
+    "run-next allowed managed-worktree write": 1,
+    "production old gate SHA scan": 0
+  },
+  "expected_exit_1_assertions": [
+    "all-PASS fixture run-next-no-ready",
+    "READY FIXTURE-VALID controlled reconcile",
+    "READY FIXTURE-VALID controlled run-goal",
+    "READY FIXTURE-VALID controlled verify-all",
+    "run-next-allowed-write-remains-incomplete-because-task-is-READY"
+  ]
+}

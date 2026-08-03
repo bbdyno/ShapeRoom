@@ -1,0 +1,15 @@
+{
+  "agent_name": "ROOT_ORCHESTRATOR",
+  "task_id": "SR-MODEL-T01",
+  "requested_model": "gpt-5.6-sol",
+  "resolved_model": "gpt-5.6-sol",
+  "requested_reasoning": "xhigh",
+  "resolved_reasoning": "xhigh",
+  "plan_mode": "default-session-not-plan",
+  "sandbox_mode": "danger-full-access",
+  "baseline_commit": "UNBORN",
+  "worktree": "/Users/bbdyno/Repository/ShareRoom",
+  "allowed_paths": [".codex/**", ".notdone/**", "Documentation/**", "Harness/**", "Tuist/**", "Project.swift", "Workspace.swift", "Config/**"],
+  "attested_at": "2026-08-03T14:04:06Z"
+}
+

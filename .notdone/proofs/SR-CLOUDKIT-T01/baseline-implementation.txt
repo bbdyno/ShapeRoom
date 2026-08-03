@@ -1,0 +1,4 @@
+implementation_gate_baseline=9fd7d4ebe87c8ad4143f6ad2c8fdd50fd8d23b2b
+approved_plan_sha256=a0061495474ec093c7eab55eafc1879a1d9e38ab043f0cf2fff4157c251c17e9
+worktree=/Users/bbdyno/Repository/ShareRoom
+human_verification=false

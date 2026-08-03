@@ -1,0 +1,11 @@
+{
+  "task_id": "SR-G0-T01",
+  "status": "PASS",
+  "automated_only": true,
+  "module_count": 19,
+  "unit_test_target_count": 19,
+  "application_target_count": 1,
+  "simulator": "iPhone 17 Pro (ACAF054E-A2F6-4925-A418-46A3B27F7CBD)",
+  "commands": { "tuist_generate": 0, "build_for_testing": 0, "test_without_building": 0, "git_diff_check": 0 }
+}
+

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-CLOUDKIT-T01",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "PASS",
+  "dependencies": ["SR-PRODUCT-T01", "SR-DESIGN-T01"],
+  "command": "Harness/tests/test_g0_bootstrap.sh",
+  "verification_commands": ["tuist generate --no-open", "Harness/tests/test_g0_bootstrap.sh", "git diff --check"],
+  "allowed_paths": ["Modules/RoomData/**", "Modules/CloudData/**", "CloudKit/**", ".notdone/proofs/SR-CLOUDKIT-T01/**"],
+  "required_verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-CLOUDKIT-T01"
+}

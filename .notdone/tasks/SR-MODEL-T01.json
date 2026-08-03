@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-MODEL-T01",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "PASS",
+  "dependencies": [],
+  "command": "codex debug models",
+  "verification_commands": ["codex --version", "codex debug models", "codex features list"],
+  "allowed_paths": [".codex/**", ".notdone/proofs/SR-MODEL-T01/**"],
+  "required_verifier": "ROOT_ORCHESTRATOR:gpt-5.6-sol:xhigh",
+  "proof_path": ".notdone/proofs/SR-MODEL-T01"
+}
+

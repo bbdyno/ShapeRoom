@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "result": "PASS",
+  "fixture": "Harness/tests/fixtures/emit-secret.sh",
+  "patterns_verified": ["token assignment", "authorization bearer value"],
+  "redaction_marker_observed": true,
+  "fixture_secret_values_recorded": false,
+  "fix2_regression_suite_exit": 0,
+  "verification_reference": ".notdone/proofs/SR-HARNESS-T01/verification.json"
+}

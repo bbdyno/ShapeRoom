@@ -1,0 +1,7 @@
+Documentation/Research/CompetitiveLandscape.v0.1.md
+Documentation/Research/SourceLog.md
+Documentation/Product/PRD.v0.1.md
+Documentation/Product/Monetization.v0.1.md
+Documentation/Product/RoomMechanics.v0.1.md
+Documentation/Product/GrowthMetrics.v0.1.md
+.notdone/proofs/SR-PRODUCT-T01/*

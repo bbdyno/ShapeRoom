@@ -1,0 +1,11 @@
+{
+  "agent_name": "ROUTE_ML_WORKER",
+  "task_id": "SR-ROUTE-ML-T01-I",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "baseline_commit": "9fd7d4ebe87c8ad4143f6ad2c8fdd50fd8d23b2b",
+  "approved_plan_sha256": "f584292092f93d112902237df2b2a5d61b5c74db1c367bf7be69d7ca6ce40323",
+  "human_verification": false
+}

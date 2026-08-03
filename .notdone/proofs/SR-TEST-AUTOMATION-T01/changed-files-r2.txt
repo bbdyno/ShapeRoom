@@ -1,0 +1,12 @@
+Tests/IntegrationTests/ShapeRoomIntegrationTests.swift
+scripts/verification/scan_contracts.sh
+scripts/verification/run_demo_smoke.sh
+scripts/verification/verify_local_mvp.sh
+Documentation/Integration/ManifestChangeRequests/SR-TEST-AUTOMATION-T01.md
+.notdone/proofs/SR-TEST-AUTOMATION-T01/baseline-r2.txt
+.notdone/proofs/SR-TEST-AUTOMATION-T01/model-attestation-r2.json
+.notdone/proofs/SR-TEST-AUTOMATION-T01/test-commands-r2.md
+.notdone/proofs/SR-TEST-AUTOMATION-T01/exit-codes-r2.json
+.notdone/proofs/SR-TEST-AUTOMATION-T01/changed-files-r2.txt
+.notdone/proofs/SR-TEST-AUTOMATION-T01/handoff-r2.md
+.notdone/proofs/SR-TEST-AUTOMATION-T01/final-status-r2.txt

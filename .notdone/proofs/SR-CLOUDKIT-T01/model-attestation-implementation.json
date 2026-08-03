@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "agent_name": "TERRA_CLOUDKIT_WORKER",
+  "task_id": "SR-CLOUDKIT-T01",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "plan_mode": false,
+  "sandbox_mode": "workspace-write",
+  "baseline_commit": "9fd7d4ebe87c8ad4143f6ad2c8fdd50fd8d23b2b",
+  "approved_plan_sha256": "a0061495474ec093c7eab55eafc1879a1d9e38ab043f0cf2fff4157c251c17e9",
+  "worktree": "/Users/bbdyno/Repository/ShareRoom",
+  "allowed_paths": ["Modules/RoomData/**", "Modules/CloudData/**", "CloudKit/**", ".notdone/proofs/SR-CLOUDKIT-T01/**"],
+  "human_verification": false
+}

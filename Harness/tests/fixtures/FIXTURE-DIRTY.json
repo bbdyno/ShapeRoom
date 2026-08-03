@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "task_id": "FIXTURE-DIRTY",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "READY",
+  "dependencies": [],
+  "command": "touch Harness/tests/fixtures/dirty-execution-marker.txt",
+  "verification_commands": ["true"],
+  "allowed_paths": ["Harness/tests/fixtures/dirty-execution-marker.txt"],
+  "required_verifier": "TEST_VERIFIER",
+  "proof_path": ".notdone/proofs/FIXTURE-DIRTY"
+}

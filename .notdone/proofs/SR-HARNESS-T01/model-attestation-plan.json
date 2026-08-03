@@ -1,0 +1,14 @@
+{
+  "agent_name": "LUNA_PLAN_AUTHOR",
+  "task_id": "SR-HARNESS-T01-P-R1",
+  "requested_model": "gpt-5.6-luna",
+  "resolved_model": "gpt-5.6-luna",
+  "requested_reasoning": "max",
+  "resolved_reasoning": "max",
+  "plan_mode": "PLAN_MODE_COMPATIBILITY_FALLBACK",
+  "sandbox_mode": "read-only",
+  "baseline_commit": "c293bb8433b98370f2742c30a5c6da8665dfbec4",
+  "worktree": "/Users/bbdyno/Repository/ShareRoom",
+  "allowed_paths": []
+}
+

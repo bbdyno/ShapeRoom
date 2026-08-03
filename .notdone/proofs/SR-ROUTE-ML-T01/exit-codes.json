@@ -1,0 +1,10 @@
+{
+  "tuist_generate": 0,
+  "routecore_target_build": 0,
+  "sharekit_and_all_four_test_target_builds": 0,
+  "initial_full_workspace_test": 65,
+  "uuid_regression_three_tests": 0,
+  "g0_bootstrap_retry": 0,
+  "forbidden_static_scan": 0,
+  "git_diff_check": 0
+}

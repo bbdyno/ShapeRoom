@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-HARNESS-T01-G-R1",
+  "approval_status": "PLAN_APPROVED",
+  "plan_sha256": "04b4fa2d54e8d50d9ec5c68f9f73df8e3d1a4e0c8ec39ee83914ba5e4b89fc59",
+  "approved_by": "CONTRACT_REVIEWER",
+  "approved_model": "gpt-5.6-sol",
+  "approved_reasoning": "xhigh",
+  "approved_at": "2026-08-03T14:20:00Z",
+  "planning_baseline": "c293bb8433b98370f2742c30a5c6da8665dfbec4",
+  "worker_baseline": "PENDING_GATE_COMMIT",
+  "verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only"
+}
+

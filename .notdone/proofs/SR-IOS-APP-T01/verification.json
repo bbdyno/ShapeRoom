@@ -1,0 +1,7 @@
+{
+  "status": "PASS",
+  "g0_bootstrap_retry": "pass",
+  "demo_live_api_static_scan": "pass",
+  "diff_check": "pass",
+  "human_verification": false
+}

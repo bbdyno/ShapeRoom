@@ -1,0 +1,5 @@
+{
+  "containerIdentifier": "iCloud.io.shaperoom.placeholder",
+  "databaseIntent": ["private", "shared"],
+  "credentials": "not-configured"
+}

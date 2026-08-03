@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "demo-heart-offline",
+  "launchArguments": ["-SRDemoFixture", "heart", "-SRDisableExternalServices", "YES"],
+  "steps": ["onboarding.next", "onboarding.next", "onboarding.next", "demo.finish", "onboarding.next", "onboarding.next", "tab.create", "demo.choose", "demo.candidate", "demo.start", "demo.finish", "result.title"],
+  "expectedIdentifiers": ["onboarding.next", "onboarding.demo.badge", "demo.finish", "tab.create", "demo.choose", "demo.candidate", "demo.start", "result.title", "privacy.preview"],
+  "expectedTextTokens": ["DEMO", "Result"],
+  "screenshotName": "demo-result.png"
+}

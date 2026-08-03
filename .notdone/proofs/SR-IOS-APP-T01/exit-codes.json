@@ -1,0 +1,7 @@
+{
+  "initial_g0_bootstrap": 65,
+  "retry_g0_bootstrap": 0,
+  "sol_blocker_resolution_g0_bootstrap": 0,
+  "forbidden_live_api_scan": 0,
+  "git_diff_check": 0
+}

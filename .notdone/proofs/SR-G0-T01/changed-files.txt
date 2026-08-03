@@ -1,0 +1,17 @@
+.gitignore
+Project.swift
+Workspace.swift
+Tuist/README.md
+Config/Debug.xcconfig
+Config/Release.xcconfig
+Config/Entitlements/ShapeRoom.entitlements
+Config/CloudKit/ShapeRoomCloudKitConfiguration.example.json
+Config/PrivacyInfo.xcprivacy
+Documentation/Contracts/DomainContract.v0.1.md
+Documentation/Contracts/Ownership.v0.1.md
+App/ShapeRoomApp.swift
+App/RootView.swift
+Harness/tests/test_g0_bootstrap.sh
+Modules/{19 module source and test pairs}
+.notdone/proofs/SR-G0-T01/{this proof set}
+

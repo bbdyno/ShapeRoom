@@ -1,0 +1,12 @@
+#!/bin/sh
+
+set -eu
+
+HARNESS_SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+HARNESS_ROOT=$(CDPATH= cd -- "$HARNESS_SCRIPT_DIR/.." && pwd -P)
+SHAPEROOM_HARNESS_ROOT=${SHAPEROOM_HARNESS_ROOT:-$HARNESS_ROOT}
+export SHAPEROOM_HARNESS_ROOT
+
+# shellcheck disable=SC1091
+. "$SHAPEROOM_HARNESS_ROOT/scripts/harness/lib.sh"
+harness_main "$@"

@@ -1,0 +1,8 @@
+Documentation/ExecutionPlans/SR-DESIGN-SYSTEM-T01.md
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/baseline.txt
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/changed-files.txt
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/exit-codes.json
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/model-attestation.json
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/plan-hash.txt
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/request-snapshot.md
+.notdone/proofs/SR-DESIGN-SYSTEM-T01/self-verification.md

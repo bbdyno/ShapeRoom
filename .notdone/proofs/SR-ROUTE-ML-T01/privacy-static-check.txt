@@ -1,0 +1,1 @@
+PASS: zero forbidden production-source matches. The shell command was negated so zero matches is explicit success.

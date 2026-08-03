@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "goal_id": "SR-MVP-002",
+  "title": "ShapeRoom local iOS MVP",
+  "status": "LOCAL_MVP_COMPLETE",
+  "created_at": "2026-08-03T14:04:06Z",
+  "request": ".notdone/requests/SR-MVP-002.md",
+  "completion_contract": ".notdone/contracts/SR-MVP-002.completion.json",
+  "human_evidence_policy": "EXCLUDED_BY_USER",
+  "server_strategy": "NO_CUSTOM_SERVER; SEPARATE_REPOSITORY_IF_LATER_APPROVED"
+}

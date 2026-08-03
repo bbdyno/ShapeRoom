@@ -1,0 +1,5 @@
+{
+  "git_diff_check": 0,
+  "revision_git_diff_check": 0,
+  "note": "The revision ran one required combined git diff --check after refreshing all plan/proof references."
+}

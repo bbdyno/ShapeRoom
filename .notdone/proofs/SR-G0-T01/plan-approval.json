@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-G0-T01",
+  "status": "PLAN_APPROVED",
+  "plan_path": "Documentation/ExecutionPlans/SR-G0-T01.md",
+  "plan_sha256": "938d57b40963d43b02e101897c5d9e5274b8c1b80374ffd90cb4ba8ccec5d1dc",
+  "approved_by": "CONTRACT_REVIEWER",
+  "approved_model": "gpt-5.6-sol",
+  "approved_reasoning": "xhigh",
+  "approved_at": "2026-08-03T15:35:36Z",
+  "approved_baseline": "5f7e749de0f5521df9aea9bbd7233049fa563261",
+  "human_verification": false
+}

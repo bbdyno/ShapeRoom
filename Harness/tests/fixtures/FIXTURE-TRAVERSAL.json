@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "task_id": "FIXTURE-TRAVERSAL",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "READY",
+  "dependencies": [],
+  "command": "true",
+  "verification_commands": ["true"],
+  "allowed_paths": ["../escape/**"],
+  "required_verifier": "TEST_VERIFIER",
+  "proof_path": ".notdone/proofs/FIXTURE-TRAVERSAL"
+}

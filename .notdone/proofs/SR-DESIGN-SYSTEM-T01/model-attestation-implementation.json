@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "agent_name": "TERRA_DESIGN_SYSTEM_WORKER",
+  "task_id": "SR-DESIGN-SYSTEM-T01",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "high",
+  "resolved_reasoning": "high",
+  "plan_mode": false,
+  "sandbox_mode": "workspace-write",
+  "baseline_commit": "9fd7d4ebe87c8ad4143f6ad2c8fdd50fd8d23b2b",
+  "approved_plan_sha256": "404bc24e27b3a94a82a1bf8ead9f235953ee0f08da46ce93d6a6164d02a2b173",
+  "worktree": "/Users/bbdyno/Repository/ShareRoom",
+  "allowed_paths": [
+    "Modules/DesignSystem/**",
+    ".notdone/proofs/SR-DESIGN-SYSTEM-T01/**"
+  ],
+  "human_verification": false
+}
