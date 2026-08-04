@@ -4,7 +4,7 @@ import Domain
 import ShapeIntelligence
 
 final class RouteCoreTests: XCTestCase {
-    func testDeterministicDemoFixtureHasDistanceFidelity() async throws {
+    func testDeterministicDemoFixtureHasDistanceFidelityAndStableIDs() async throws {
         let one = try await DemoRouteFixture.heart()
         let two = try await DemoRouteFixture.heart()
         XCTAssertEqual(one.candidate, two.candidate)
@@ -13,55 +13,202 @@ final class RouteCoreTests: XCTestCase {
             return XCTFail("expected deterministic demo candidate")
         }
         XCTAssertGreaterThan(score.distanceFit, 0.99)
+        let regenerated = try await SyntheticRouteProvider(context: one.planningContext).generate(one.request)
+        XCTAssertEqual(regenerated.map(\.id), [one.candidate.id])
     }
 
-    func testExactCapabilityBoundaries() {
+    func testExactCapabilityBoundariesAndCanvasFinder() throws {
         let resolver = DefaultRouteCapabilityResolver()
         XCTAssertTrue(resolver.resolve(RouteCapabilityRequest(mode: .standard, requestedCandidateLimit: 1, entitlement: .free)).isAvailable)
         XCTAssertFalse(resolver.resolve(RouteCapabilityRequest(mode: .enhanced, requestedCandidateLimit: 1, entitlement: .free)).isAvailable)
-        for count in [1, 2, 6] {
-            XCTAssertFalse(resolver.resolve(RouteCapabilityRequest(mode: .standard, requestedCandidateLimit: count, entitlement: .pro)).isAvailable)
-        }
-        for count in 3...5 {
-            XCTAssertTrue(resolver.resolve(RouteCapabilityRequest(mode: .enhanced, requestedCandidateLimit: count, entitlement: .pro)).isAvailable)
-        }
+        for count in [1, 2, 6] { XCTAssertFalse(resolver.resolve(RouteCapabilityRequest(mode: .standard, requestedCandidateLimit: count, entitlement: .pro)).isAvailable) }
+        for count in 3...5 { XCTAssertTrue(resolver.resolve(RouteCapabilityRequest(mode: .enhanced, requestedCandidateLimit: count, entitlement: .pro)).isAvailable) }
         XCTAssertTrue(resolver.resolve(RouteCapabilityRequest(mode: .enhanced, requestedCandidateLimit: 1, entitlement: .precisionTrial)).isAvailable)
+        let anchor = RouteLocationAnchor(source: .droppedPin, coordinate: try GeographicPoint(latitude: 37.5665, longitude: 126.9780), label: " Seoul ")
+        XCTAssertEqual(try DefaultCanvasFinder().findCanvas(near: anchor, targetDistanceMeters: 1_000).anchor, anchor.coordinate)
     }
 
-    func testAnchorProvenanceAndWalkingSeedsAreDeterministic() async throws {
-        let coordinate = try GeographicPoint(latitude: 37.5665, longitude: 126.9780)
-        let anchor = RouteLocationAnchor(source: .droppedPin, coordinate: coordinate, label: "  Seoul  ")
-        XCTAssertEqual(anchor.label, "Seoul")
-        let resolved = try await FixedRouteLocationAnchorProvider(anchor: anchor).resolveAnchor()
-        XCTAssertEqual(resolved, anchor)
-        let context = try RoutePlanningContext(anchor: anchor, targetDistanceMeters: 1_000, headingDegrees: 90)
-        let fixture = try await DemoRouteFixture.heart()
-        let projector = DeterministicWalkingWaypointProjector()
-        let first = try projector.waypoints(for: fixture.request, context: context, candidateIndex: 0)
-        let second = try projector.waypoints(for: fixture.request, context: context, candidateIndex: 0)
-        XCTAssertEqual(first, second)
-        XCTAssertGreaterThanOrEqual(first.count, 2)
-        XCTAssertNotEqual(first, try projector.waypoints(for: fixture.request, context: context, candidateIndex: 1))
-        _ = MapKitRouteProvider(waypointProjector: projector)
+    func testAnchorBridgeSuccessOverlapAndCancellationBoundary() async throws {
+        let fake = await MainActor.run { FakeLocationBridge() }
+        let provider = await MainActor.run { CurrentLocationAnchorProvider(bridge: fake) }
+        let first = Task { try await provider.resolveAnchor() }
+        await Task.yield()
+        let second = Task { try await provider.resolveAnchor() }
+        do { _ = try await second.value; XCTFail("overlap must fail") }
+        catch let issue as RoutePlanningIssue { XCTAssertEqual(issue, .requestInProgress) }
+        let point = try GeographicPoint(latitude: 37.5, longitude: 127.0)
+        await MainActor.run { fake.complete(.success(point)) }
+        let resolved = try await first.value
+        XCTAssertEqual(resolved.source, .currentLocation)
+
+        let cancelled = Task { try await provider.resolveAnchor() }
+        await Task.yield()
+        cancelled.cancel()
+        do { _ = try await cancelled.value; XCTFail("cancellation must propagate") }
+        catch is CancellationError {}
+        let didCancel = await MainActor.run { fake.didCancel }
+        XCTAssertTrue(didCancel)
     }
 
-    func testValidatorRejectsRoadGeometryOutsideTargetDistance() async throws {
+    func testMapKitSeamReturnsExplicitUnavailableAndNeverSyntheticFallback() async throws {
         let fixture = try await DemoRouteFixture.heart()
-        let points = [
-            try GeographicPoint(latitude: 37.5665, longitude: 126.9780),
-            try GeographicPoint(latitude: 37.5670, longitude: 126.9780),
-            try GeographicPoint(latitude: 37.5675, longitude: 126.9780)
-        ]
-        let candidate = try RouteCandidate(
-            id: RouteID(),
-            normalizedPath: fixture.request.shapeSpec.normalizedPath,
-            localPath: LocalRoutePath(points: points),
-            estimatedDistanceMeters: 100,
-            score: 1
+        let unavailable = MapKitRouteProvider(legProvider: FailingLegProvider())
+        do {
+            _ = try await unavailable.generate(fixture.request, context: fixture.planningContext)
+            XCTFail("live provider failure must be explicit")
+        } catch let issue as RoutePlanningIssue {
+            XCTAssertEqual(issue, .providerUnavailable)
+        }
+        let discontinuous = MapKitRouteProvider(legProvider: DiscontinuousLegProvider())
+        do {
+            _ = try await discontinuous.generate(fixture.request, context: fixture.planningContext)
+            XCTFail("discontinuous legs must not create a candidate")
+        } catch let issue as RoutePlanningIssue {
+            XCTAssertEqual(issue, .noCandidate)
+        }
+    }
+
+    func testRoadSolverRotatesAfterRecoverableFailureAndAcceptsApproximateDistance() async throws {
+        let fixture = try await DemoRouteFixture.heart()
+        let solver = MapKitRouteProvider(
+            waypointProjector: HeadingSensitiveWaypointProjector(),
+            legProvider: StraightWalkingLegProvider()
         )
-        XCTAssertEqual(
-            try DefaultRouteCandidateValidator().validate(candidate: candidate, request: fixture.request, context: fixture.planningContext),
-            .unavailable(.invalidCandidate)
+        let candidates = try await solver.generate(fixture.request, context: fixture.planningContext)
+        XCTAssertEqual(candidates.count, 1)
+        XCTAssertGreaterThan(candidates[0].score, 60)
+
+        let longerContext = try RoutePlanningContext(
+            anchor: fixture.planningContext.anchor,
+            targetDistanceMeters: fixture.planningContext.targetDistanceMeters * 1.25
         )
+        let longerRoadShape = try await SyntheticRouteProvider(context: longerContext).generate(fixture.request)[0]
+        guard case .feasible = try DefaultRouteCandidateValidator().validate(
+            candidate: longerRoadShape,
+            request: fixture.request,
+            context: fixture.planningContext
+        ) else {
+            return XCTFail("a recognisable road route within 35 percent of target distance should remain recommendable")
+        }
+
+        let rangePreference = try RouteDistancePreference(
+            minimumDistanceMeters: 3_000,
+            maximumDistanceMeters: 5_000
+        )
+        let rangeContext = try RoutePlanningContext(
+            anchor: fixture.planningContext.anchor,
+            distancePreference: rangePreference
+        )
+        let insideGeometryContext = try RoutePlanningContext(
+            anchor: fixture.planningContext.anchor,
+            targetDistanceMeters: 4_500
+        )
+        let insideRangeCandidate = try await SyntheticRouteProvider(context: insideGeometryContext).generate(fixture.request)[0]
+        guard case .feasible(let insideScore) = try DefaultRouteCandidateValidator().validate(
+            candidate: insideRangeCandidate,
+            request: fixture.request,
+            context: rangeContext
+        ) else {
+            return XCTFail("a road route inside the requested distance range should be recommendable")
+        }
+        XCTAssertEqual(insideScore.distanceFit, 1)
+
+        let outsideGeometryContext = try RoutePlanningContext(
+            anchor: fixture.planningContext.anchor,
+            targetDistanceMeters: 6_000
+        )
+        let outsideRangeCandidate = try await SyntheticRouteProvider(context: outsideGeometryContext).generate(fixture.request)[0]
+        guard case .unavailable = try DefaultRouteCandidateValidator().validate(
+            candidate: outsideRangeCandidate,
+            request: fixture.request,
+            context: rangeContext
+        ) else {
+            return XCTFail("a route outside the requested distance range must not be recommended")
+        }
+    }
+
+    func testLocalRouteProjectRepositoryPersistsAtomicallyAndIsIdempotent() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("RouteCoreTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await DemoRouteFixture.heart()
+        let project = try RouteProject(shapeSpec: fixture.shapeSpec, selectedCandidate: fixture.candidate)
+        let scope = RouteProjectProfileScope(rawValue: UUID(uuidString: "00000000-0000-5000-8000-000000000101")!)
+        let repository = LocalRouteProjectRepository(profileScope: scope, storageDirectory: root)
+        async let first = repository.persist(project)
+        async let second = repository.persist(project)
+        let persisted = try await (first, second)
+        XCTAssertEqual(persisted.0, persisted.1)
+        XCTAssertEqual(persisted.0.projectID.rawValue, persisted.0.quotaConsumptionID.rawValue)
+        let persistedProjects = try await repository.projects()
+        XCTAssertEqual(persistedProjects, [project])
+        let reloaded = LocalRouteProjectRepository(profileScope: scope, storageDirectory: root)
+        let reloadedProjects = try await reloaded.projects()
+        XCTAssertEqual(reloadedProjects, [project])
+    }
+
+    func testProjectStoreCorruptionScopeIsolationAndWriteFailureExposeNoHandoff() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("RouteCoreTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await DemoRouteFixture.heart()
+        let project = try RouteProject(shapeSpec: fixture.shapeSpec, selectedCandidate: fixture.candidate)
+        let one = RouteProjectProfileScope(rawValue: UUID(uuidString: "00000000-0000-5000-8000-000000000111")!)
+        let two = RouteProjectProfileScope(rawValue: UUID(uuidString: "00000000-0000-5000-8000-000000000112")!)
+        let first = LocalRouteProjectRepository(profileScope: one, storageDirectory: root)
+        let second = LocalRouteProjectRepository(profileScope: two, storageDirectory: root)
+        _ = try await first.persist(project)
+        let isolatedProjects = try await second.projects()
+        XCTAssertEqual(isolatedProjects, [])
+        let corruptURL = root.appendingPathComponent("route-projects-\(one.rawValue.uuidString.lowercased()).json")
+        try Data("not-json".utf8).write(to: corruptURL)
+        do { _ = try await first.projects(); XCTFail("corruption must not become an empty store") }
+        catch let error as LocalRouteProjectRepositoryError { XCTAssertEqual(error, .corruptStore) }
+
+        let regularFile = root.appendingPathComponent("not-a-directory")
+        try Data().write(to: regularFile)
+        let failing = LocalRouteProjectRepository(profileScope: RouteProjectProfileScope(), storageDirectory: regularFile)
+        do { _ = try await failing.persist(project); XCTFail("failed write must return no consumption handoff") }
+        catch let error as LocalRouteProjectRepositoryError { XCTAssertEqual(error, .writeFailed) }
+    }
+}
+
+@MainActor
+private final class FakeLocationBridge: RouteLocationManagerBridging {
+    var locationServicesEnabled = true
+    var isAuthorizedForCurrentLocation = true
+    private var completion: ((Result<GeographicPoint, RoutePlanningIssue>) -> Void)?
+    private(set) var didCancel = false
+    func requestCurrentLocation(_ completion: @escaping (Result<GeographicPoint, RoutePlanningIssue>) -> Void) { self.completion = completion }
+    func cancelCurrentLocationRequest() { didCancel = true; let pending = completion; completion = nil; pending?(.failure(.locationUnavailable)) }
+    func complete(_ result: Result<GeographicPoint, RoutePlanningIssue>) { let pending = completion; completion = nil; pending?(result) }
+}
+
+private struct FailingLegProvider: WalkingRouteLegProviding {
+    func walkingLeg(from: GeographicPoint, to: GeographicPoint) async throws -> WalkingRouteLeg { throw RoutePlanningIssue.providerUnavailable }
+}
+
+private struct DiscontinuousLegProvider: WalkingRouteLegProviding {
+    func walkingLeg(from: GeographicPoint, to: GeographicPoint) async throws -> WalkingRouteLeg {
+        try WalkingRouteLeg(points: [try GeographicPoint(latitude: -20, longitude: -20), try GeographicPoint(latitude: -20.001, longitude: -20.001)])
+    }
+}
+
+private struct HeadingSensitiveWaypointProjector: WalkingRouteWaypointProjecting {
+    func waypoints(
+        for request: RouteGenerationRequest,
+        context: RoutePlanningContext,
+        candidateIndex: Int
+    ) throws -> [GeographicPoint] {
+        if context.headingDegrees < 1 { throw RoutePlanningIssue.noCandidate }
+        return try DeterministicWalkingWaypointProjector().waypoints(
+            for: request,
+            context: context,
+            candidateIndex: candidateIndex
+        )
+    }
+}
+
+private struct StraightWalkingLegProvider: WalkingRouteLegProviding {
+    func walkingLeg(from source: GeographicPoint, to destination: GeographicPoint) async throws -> WalkingRouteLeg {
+        try WalkingRouteLeg(points: [source, destination])
     }
 }

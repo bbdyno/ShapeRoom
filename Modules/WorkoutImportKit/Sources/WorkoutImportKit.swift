@@ -8,14 +8,39 @@ import CoreLocation
 /// Read-only imported-workout boundary. It intentionally exposes no HealthKit write/session API.
 public enum WorkoutImportSource: String, Codable, CaseIterable, Sendable { case preferredWorkoutApp, healthKitReadOnly, gpxExport, manualFile }
 public enum WorkoutImportIssue: Error, Equatable, Sendable { case missingRoute, permissionDenied, multipleWorkouts, duplicate, unsupportedFile, corruptFile, unavailable }
+public enum HealthReadAuthorizationReadiness: Equatable, Sendable { case unavailable, needsExplicitRequest, requestIssued, deniedOrRevoked }
+public protocol HealthAuthorizationProviding: Sendable {
+    func authorizationReadiness() async -> HealthReadAuthorizationReadiness
+    func requestReadAuthorization() async -> HealthReadAuthorizationReadiness
+}
+public struct UnavailableHealthAuthorizationProvider: HealthAuthorizationProviding {
+    public init() {}
+    public func authorizationReadiness() async -> HealthReadAuthorizationReadiness { .unavailable }
+    public func requestReadAuthorization() async -> HealthReadAuthorizationReadiness { .unavailable }
+}
 /// `localPath` is local-only input to completion matching; never navigate or publish it.
-public struct ImportedWorkoutSummary: Equatable, Sendable { public let id: UUID; public let source: WorkoutImportSource; public let distanceMeters: Double; public let durationSeconds: Int; public let localPath: LocalRoutePath; public init(id: UUID = UUID(), source: WorkoutImportSource, distanceMeters: Double, durationSeconds: Int, localPath: LocalRoutePath) { self.id = id; self.source = source; self.distanceMeters = distanceMeters; self.durationSeconds = durationSeconds; self.localPath = localPath } }
+public struct ImportedWorkoutSummary: Equatable, Sendable {
+    public let id: UUID
+    public let source: WorkoutImportSource
+    public let distanceMeters: Double
+    public let durationSeconds: Int
+    public let localPath: LocalRoutePath
+    public var recordedTrace: RecordedWorkoutTrace { RecordedWorkoutTrace(localPath: localPath) }
+    public init(id: UUID = UUID(), source: WorkoutImportSource, distanceMeters: Double, durationSeconds: Int, localPath: LocalRoutePath) {
+        self.id = id; self.source = source; self.distanceMeters = distanceMeters; self.durationSeconds = durationSeconds; self.localPath = localPath
+    }
+}
 public protocol WorkoutImporting: Sendable { func importWorkout(forRouteID routeID: UUID, source: WorkoutImportSource) async -> Result<ImportedWorkoutSummary, WorkoutImportIssue> }
 public protocol WorkoutCandidateDiscovering: Sendable { func candidateWorkouts(forRouteID routeID: UUID, source: WorkoutImportSource) async -> [ImportedWorkoutSummary] }
 /// Import IDs are committed only after FeatureRun verifies the route against the planned course.
 public protocol WorkoutImportCommitting: Sendable { func markImported(_ id: UUID) async }
 
-public struct UnavailableWorkoutImporter: WorkoutImporting { public init() {} ; public func importWorkout(forRouteID: UUID, source: WorkoutImportSource) async -> Result<ImportedWorkoutSummary, WorkoutImportIssue> { .failure(.unavailable) } }
+public struct UnavailableWorkoutImporter: WorkoutImporting, HealthAuthorizationProviding {
+    public init() {}
+    public func importWorkout(forRouteID: UUID, source: WorkoutImportSource) async -> Result<ImportedWorkoutSummary, WorkoutImportIssue> { .failure(.unavailable) }
+    public func authorizationReadiness() async -> HealthReadAuthorizationReadiness { .unavailable }
+    public func requestReadAuthorization() async -> HealthReadAuthorizationReadiness { .unavailable }
+}
 
 /// Rich deterministic fixtures let the UI exercise every import recovery path without device data.
 public enum DemoImportScenario: Sendable { case success, missingRoute, multipleWorkouts, duplicate, permissionDenied }
@@ -46,10 +71,23 @@ public struct DemoWorkoutImporter: WorkoutImporting, WorkoutCandidateDiscovering
 
 #if canImport(HealthKit)
 /// Queries completed workouts after explicit user intent, reads a route only to validate it, and returns no raw locations.
-public final class HealthKitReadOnlyWorkoutImporter: @unchecked Sendable, WorkoutImporting, WorkoutCandidateDiscovering, WorkoutImportCommitting {
+public final class HealthKitReadOnlyWorkoutImporter: @unchecked Sendable, WorkoutImporting, WorkoutCandidateDiscovering, WorkoutImportCommitting, HealthAuthorizationProviding {
     private let store: HKHealthStore
     private let repository = LocalImportedWorkoutRepository()
     public init(store: HKHealthStore = HKHealthStore()) { self.store = store }
+    public func authorizationReadiness() async -> HealthReadAuthorizationReadiness {
+        HKHealthStore.isHealthDataAvailable() ? .needsExplicitRequest : .unavailable
+    }
+    public func requestReadAuthorization() async -> HealthReadAuthorizationReadiness {
+        guard HKHealthStore.isHealthDataAvailable() else { return .unavailable }
+        do {
+            try await store.requestAuthorization(toShare: [], read: [.workoutType(), HKSeriesType.workoutRoute()])
+            // HealthKit read access is intentionally not inferred as granted from this call.
+            return .requestIssued
+        } catch {
+            return .deniedOrRevoked
+        }
+    }
     public func importWorkout(forRouteID routeID: UUID, source: WorkoutImportSource) async -> Result<ImportedWorkoutSummary, WorkoutImportIssue> {
         guard source == .healthKitReadOnly || source == .preferredWorkoutApp else { return .failure(.unavailable) }
         guard HKHealthStore.isHealthDataAvailable() else { return .failure(.unavailable) }

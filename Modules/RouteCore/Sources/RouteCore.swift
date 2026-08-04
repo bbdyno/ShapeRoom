@@ -6,7 +6,7 @@ import ShapeIntelligence
 import PrivacyKit
 
 public enum RoutePlanningIssue: Error, Codable, Equatable, Sendable {
-    case invalidContext, noCandidate, providerUnavailable, invalidCandidate, unsupportedCapability, locationUnavailable
+    case invalidContext, noCandidate, providerUnavailable, invalidCandidate, unsupportedCapability, locationUnavailable, requestInProgress
 }
 
 /// The provenance of a planning anchor.  The value is intentionally transient: this module
@@ -25,6 +25,16 @@ public struct RouteLocationAnchor: Codable, Equatable, Sendable {
         self.coordinate = coordinate
         self.label = label?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let source = try values.decode(RouteLocationSource.self, forKey: .source)
+        let coordinate = try values.decode(GeographicPoint.self, forKey: .coordinate)
+        let label = try values.decodeIfPresent(String.self, forKey: .label)
+        self.init(source: source, coordinate: coordinate, label: label)
+    }
+
+    private enum CodingKeys: String, CodingKey { case source, coordinate, label }
 }
 
 public protocol RouteLocationAnchoring: Sendable {
@@ -37,66 +47,245 @@ public struct FixedRouteLocationAnchorProvider: RouteLocationAnchoring {
     public func resolveAnchor() async throws -> RouteLocationAnchor { anchor }
 }
 
-/// App-facing Core Location adapter.  Permission presentation remains the app's responsibility;
-/// this adapter only returns an already-authorized one-shot location.
+/// Small injectable boundary around CLLocationManager. It owns one callback at a time and lets
+/// tests model authorization, overlap, cancellation, and failure without showing a prompt.
 @MainActor
-public final class CurrentLocationAnchorProvider: NSObject, RouteLocationAnchoring, @preconcurrency CLLocationManagerDelegate, @unchecked Sendable {
+public protocol RouteLocationManagerBridging: AnyObject {
+    var locationServicesEnabled: Bool { get }
+    var isAuthorizedForCurrentLocation: Bool { get }
+    func requestCurrentLocation(_ completion: @escaping (Result<GeographicPoint, RoutePlanningIssue>) -> Void)
+    func cancelCurrentLocationRequest()
+}
+
+@MainActor
+public final class CoreLocationManagerBridge: NSObject, RouteLocationManagerBridging, @preconcurrency CLLocationManagerDelegate {
     private let manager: CLLocationManager
-    private var continuation: CheckedContinuation<RouteLocationAnchor, Error>?
+    private var completion: ((Result<GeographicPoint, RoutePlanningIssue>) -> Void)?
 
     public init(manager: CLLocationManager = CLLocationManager()) {
         self.manager = manager
         super.init()
-        manager.delegate = self
+        self.manager.delegate = self
     }
+
+    public var locationServicesEnabled: Bool { CLLocationManager.locationServicesEnabled() }
+    public var isAuthorizedForCurrentLocation: Bool {
+        #if os(macOS)
+        return manager.authorizationStatus == .authorizedAlways
+        #else
+        manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
+        #endif
+    }
+
+    public func requestCurrentLocation(_ completion: @escaping (Result<GeographicPoint, RoutePlanningIssue>) -> Void) {
+        guard self.completion == nil else { completion(.failure(.requestInProgress)); return }
+        self.completion = completion
+        manager.requestLocation()
+    }
+
+    public func cancelCurrentLocationRequest() {
+        manager.stopUpdatingLocation()
+        finish(.failure(.locationUnavailable))
+    }
+
+    public func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last, location.horizontalAccuracy >= 0 else { return }
+        do { finish(.success(try GeographicPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude))) }
+        catch { finish(.failure(.locationUnavailable)) }
+    }
+
+    public func locationManager(_: CLLocationManager, didFailWithError _: Error) { finish(.failure(.locationUnavailable)) }
+
+    private func finish(_ result: Result<GeographicPoint, RoutePlanningIssue>) {
+        let pending = completion
+        completion = nil
+        pending?(result)
+    }
+}
+
+/// App-facing Core Location adapter. Permission presentation remains the app's responsibility;
+/// this adapter only returns an already-authorized one-shot location. Cancellation and overlap
+/// have one terminal result and always clear the stored continuation before it resumes.
+@MainActor
+public final class CurrentLocationAnchorProvider: RouteLocationAnchoring, @unchecked Sendable {
+    private let bridge: any RouteLocationManagerBridging
+    private var continuation: CheckedContinuation<RouteLocationAnchor, Error>?
+
+    public convenience init(manager: CLLocationManager = CLLocationManager()) {
+        self.init(bridge: CoreLocationManagerBridge(manager: manager))
+    }
+
+    public init(bridge: any RouteLocationManagerBridging) { self.bridge = bridge }
 
     public func resolveAnchor() async throws -> RouteLocationAnchor {
-        guard CLLocationManager.locationServicesEnabled() else { throw RoutePlanningIssue.locationUnavailable }
-        guard manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse else {
-            throw RoutePlanningIssue.locationUnavailable
-        }
-        return try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
-            manager.requestLocation()
-        }
-    }
-
-    public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last, location.horizontalAccuracy >= 0 else { return }
-        finish(with: Result {
-            try RouteLocationAnchor(
-                source: .currentLocation,
-                coordinate: GeographicPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
-            )
+        guard bridge.locationServicesEnabled, bridge.isAuthorizedForCurrentLocation else { throw RoutePlanningIssue.locationUnavailable }
+        guard continuation == nil else { throw RoutePlanningIssue.requestInProgress }
+        return try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                guard self.continuation == nil else {
+                    continuation.resume(throwing: RoutePlanningIssue.requestInProgress)
+                    return
+                }
+                self.continuation = continuation
+                self.bridge.requestCurrentLocation { [weak self] result in self?.finish(result) }
+            }
+        }, onCancel: { [weak self] in
+            Task { @MainActor in self?.cancelPendingRequest() }
         })
     }
 
-    public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        finish(with: .failure(RoutePlanningIssue.locationUnavailable))
+    private func cancelPendingRequest() {
+        let pending = continuation
+        continuation = nil
+        bridge.cancelCurrentLocationRequest()
+        pending?.resume(throwing: CancellationError())
     }
 
-    private func finish(with result: Result<RouteLocationAnchor, Error>) {
-        let current = continuation
+    private func finish(_ result: Result<GeographicPoint, RoutePlanningIssue>) {
+        let pending = continuation
         continuation = nil
-        current?.resume(with: result)
+        switch result {
+        case .success(let coordinate): pending?.resume(returning: RouteLocationAnchor(source: .currentLocation, coordinate: coordinate))
+        case .failure(let issue): pending?.resume(throwing: issue)
+        }
+    }
+}
+
+public struct RouteDistancePreference: Codable, Equatable, Sendable {
+    public let minimumDistanceMeters: Double
+    public let preferredDistanceMeters: Double
+    public let maximumDistanceMeters: Double
+
+    public init(
+        minimumDistanceMeters: Double,
+        maximumDistanceMeters: Double,
+        preferredDistanceMeters: Double? = nil
+    ) throws {
+        let preferredDistanceMeters = preferredDistanceMeters
+            ?? (minimumDistanceMeters + maximumDistanceMeters) / 2
+        guard [minimumDistanceMeters, preferredDistanceMeters, maximumDistanceMeters].allSatisfy(\.isFinite),
+              (100...50_000).contains(minimumDistanceMeters),
+              (100...50_000).contains(maximumDistanceMeters),
+              minimumDistanceMeters <= preferredDistanceMeters,
+              preferredDistanceMeters <= maximumDistanceMeters else {
+            throw RoutePlanningIssue.invalidContext
+        }
+        self.minimumDistanceMeters = minimumDistanceMeters
+        self.preferredDistanceMeters = preferredDistanceMeters
+        self.maximumDistanceMeters = maximumDistanceMeters
+    }
+
+    public init(targetDistanceMeters: Double, toleranceFraction: Double = 0.35) throws {
+        guard targetDistanceMeters.isFinite,
+              toleranceFraction.isFinite,
+              (0...0.75).contains(toleranceFraction) else {
+            throw RoutePlanningIssue.invalidContext
+        }
+        try self.init(
+            minimumDistanceMeters: max(100, targetDistanceMeters * (1 - toleranceFraction)),
+            maximumDistanceMeters: min(50_000, targetDistanceMeters * (1 + toleranceFraction)),
+            preferredDistanceMeters: targetDistanceMeters
+        )
+    }
+
+    public func contains(_ distanceMeters: Double) -> Bool {
+        distanceMeters.isFinite && (minimumDistanceMeters...maximumDistanceMeters).contains(distanceMeters)
+    }
+
+    public func fit(for distanceMeters: Double) -> Double {
+        guard distanceMeters.isFinite, distanceMeters > 0 else { return 0 }
+        if contains(distanceMeters) { return 1 }
+        let boundary = distanceMeters < minimumDistanceMeters ? minimumDistanceMeters : maximumDistanceMeters
+        return max(0, 1 - abs(distanceMeters - boundary) / preferredDistanceMeters)
+    }
+
+    fileprivate var searchTargets: [Double] {
+        let lowerQuarter = minimumDistanceMeters + (maximumDistanceMeters - minimumDistanceMeters) * 0.25
+        let upperQuarter = minimumDistanceMeters + (maximumDistanceMeters - minimumDistanceMeters) * 0.75
+        return [
+            preferredDistanceMeters,
+            lowerQuarter,
+            upperQuarter,
+            minimumDistanceMeters,
+            maximumDistanceMeters,
+        ].reduce(into: []) { result, value in
+            if !result.contains(where: { abs($0 - value) < 1 }) { result.append(value) }
+        }
     }
 }
 
 public struct RoutePlanningContext: Codable, Equatable, Sendable {
     public let anchor: GeographicPoint
-    public let targetDistanceMeters: Double
+    public let distancePreference: RouteDistancePreference
     public let headingDegrees: Double
+    public var targetDistanceMeters: Double { distancePreference.preferredDistanceMeters }
+    public var minimumDistanceMeters: Double { distancePreference.minimumDistanceMeters }
+    public var maximumDistanceMeters: Double { distancePreference.maximumDistanceMeters }
 
     public init(anchor: GeographicPoint, targetDistanceMeters: Double, headingDegrees: Double = 0) throws {
-        guard targetDistanceMeters.isFinite, (100...50_000).contains(targetDistanceMeters),
-              headingDegrees.isFinite, (0...360).contains(headingDegrees) else { throw RoutePlanningIssue.invalidContext }
+        try self.init(
+            anchor: anchor,
+            distancePreference: RouteDistancePreference(targetDistanceMeters: targetDistanceMeters),
+            headingDegrees: headingDegrees
+        )
+    }
+
+    public init(
+        anchor: GeographicPoint,
+        distancePreference: RouteDistancePreference,
+        headingDegrees: Double = 0
+    ) throws {
+        guard headingDegrees.isFinite, (0...360).contains(headingDegrees) else { throw RoutePlanningIssue.invalidContext }
         self.anchor = anchor
-        self.targetDistanceMeters = targetDistanceMeters
+        self.distancePreference = distancePreference
         self.headingDegrees = headingDegrees
     }
 
     public init(anchor: RouteLocationAnchor, targetDistanceMeters: Double, headingDegrees: Double = 0) throws {
         try self.init(anchor: anchor.coordinate, targetDistanceMeters: targetDistanceMeters, headingDegrees: headingDegrees)
+    }
+
+    public init(
+        anchor: RouteLocationAnchor,
+        distancePreference: RouteDistancePreference,
+        headingDegrees: Double = 0
+    ) throws {
+        try self.init(anchor: anchor.coordinate, distancePreference: distancePreference, headingDegrees: headingDegrees)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let target = try values.decode(Double.self, forKey: .targetDistanceMeters)
+        let preference: RouteDistancePreference
+        if let minimum = try values.decodeIfPresent(Double.self, forKey: .minimumDistanceMeters),
+           let maximum = try values.decodeIfPresent(Double.self, forKey: .maximumDistanceMeters) {
+            preference = try RouteDistancePreference(
+                minimumDistanceMeters: minimum,
+                maximumDistanceMeters: maximum,
+                preferredDistanceMeters: target
+            )
+        } else {
+            preference = try RouteDistancePreference(targetDistanceMeters: target)
+        }
+        try self.init(
+            anchor: values.decode(GeographicPoint.self, forKey: .anchor),
+            distancePreference: preference,
+            headingDegrees: values.decodeIfPresent(Double.self, forKey: .headingDegrees) ?? 0
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(anchor, forKey: .anchor)
+        try values.encode(targetDistanceMeters, forKey: .targetDistanceMeters)
+        try values.encode(minimumDistanceMeters, forKey: .minimumDistanceMeters)
+        try values.encode(maximumDistanceMeters, forKey: .maximumDistanceMeters)
+        try values.encode(headingDegrees, forKey: .headingDegrees)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case anchor, targetDistanceMeters, minimumDistanceMeters, maximumDistanceMeters, headingDegrees
     }
 }
 
@@ -114,6 +303,13 @@ public struct RouteScore: Codable, Equatable, Sendable {
         self.complexityPenalty = complexityPenalty
         self.total = total
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(shapeFidelity: values.decode(Double.self, forKey: .shapeFidelity), distanceFit: values.decode(Double.self, forKey: .distanceFit), complexityPenalty: values.decode(Double.self, forKey: .complexityPenalty), total: values.decode(Double.self, forKey: .total))
+    }
+
+    private enum CodingKeys: String, CodingKey { case shapeFidelity, distanceFit, complexityPenalty, total }
 }
 
 public enum RouteFeasibility: Codable, Equatable, Sendable { case feasible(RouteScore), unavailable(RoutePlanningIssue) }
@@ -127,6 +323,15 @@ public struct RouteCapabilityRequest: Codable, Equatable, Sendable {
     public init(mode: RouteGenerationMode, requestedCandidateLimit: Int, entitlement: RouteEntitlement) {
         self.mode = mode; self.requestedCandidateLimit = requestedCandidateLimit; self.entitlement = entitlement
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let limit = try values.decode(Int.self, forKey: .requestedCandidateLimit)
+        guard (1...5).contains(limit) else { throw RoutePlanningIssue.invalidContext }
+        self.init(mode: try values.decode(RouteGenerationMode.self, forKey: .mode), requestedCandidateLimit: limit, entitlement: try values.decode(RouteEntitlement.self, forKey: .entitlement))
+    }
+
+    private enum CodingKeys: String, CodingKey { case mode, requestedCandidateLimit, entitlement }
 }
 
 public struct RouteCapability: Codable, Equatable, Sendable {
@@ -136,12 +341,50 @@ public struct RouteCapability: Codable, Equatable, Sendable {
     public init(isAvailable: Bool, maximumCandidateLimit: Int, reason: RouteCapabilityReason?) {
         self.isAvailable = isAvailable; self.maximumCandidateLimit = maximumCandidateLimit; self.reason = reason
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let maximum = try values.decode(Int.self, forKey: .maximumCandidateLimit)
+        guard (0...5).contains(maximum) else { throw RoutePlanningIssue.invalidContext }
+        self.init(isAvailable: try values.decode(Bool.self, forKey: .isAvailable), maximumCandidateLimit: maximum, reason: try values.decodeIfPresent(RouteCapabilityReason.self, forKey: .reason))
+    }
+
+    private enum CodingKeys: String, CodingKey { case isAvailable, maximumCandidateLimit, reason }
 }
 
 public protocol RouteCandidateScoring: Sendable { func score(candidate: RouteCandidate, request: RouteGenerationRequest, context: RoutePlanningContext) throws -> RouteScore }
 public protocol RouteCandidateValidating: Sendable { func validate(candidate: RouteCandidate, request: RouteGenerationRequest, context: RoutePlanningContext) throws -> RouteFeasibility }
 public protocol RouteCapabilityResolving: Sendable { func resolve(_ request: RouteCapabilityRequest) -> RouteCapability }
 public protocol MapRoutePlanning: Sendable { func generate(_ request: RouteGenerationRequest, context: RoutePlanningContext) async throws -> [RouteCandidate] }
+public protocol RouteSearchEngine: Sendable { func search(_ request: RouteGenerationRequest, context: RoutePlanningContext) async throws -> [RouteCandidate] }
+public protocol CanvasFinding: Sendable { func findCanvas(near anchor: RouteLocationAnchor, targetDistanceMeters: Double, headingDegrees: Double) throws -> RoutePlanningContext }
+
+public struct DefaultCanvasFinder: CanvasFinding {
+    public init() {}
+    public func findCanvas(near anchor: RouteLocationAnchor, targetDistanceMeters: Double, headingDegrees: Double = 0) throws -> RoutePlanningContext {
+        try RoutePlanningContext(anchor: anchor, targetDistanceMeters: targetDistanceMeters, headingDegrees: headingDegrees)
+    }
+}
+
+public struct ProviderRouteSearchEngine: RouteSearchEngine {
+    public let provider: any MapRoutePlanning
+    public let validator: any RouteCandidateValidating
+    public init(provider: any MapRoutePlanning, validator: any RouteCandidateValidating = DefaultRouteCandidateValidator()) {
+        self.provider = provider
+        self.validator = validator
+    }
+    public func search(_ request: RouteGenerationRequest, context: RoutePlanningContext) async throws -> [RouteCandidate] {
+        let candidates = try await provider.generate(request, context: context)
+        let accepted = try candidates.compactMap { candidate -> RouteCandidate? in
+            if case .feasible = try validator.validate(candidate: candidate, request: request, context: context) { return candidate }
+            return nil
+        }.sorted { lhs, rhs in
+            lhs.score == rhs.score ? lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString : lhs.score > rhs.score
+        }
+        guard !accepted.isEmpty else { throw RoutePlanningIssue.noCandidate }
+        return accepted
+    }
+}
 
 public struct DefaultRouteCapabilityResolver: RouteCapabilityResolving {
     public init() {}
@@ -170,7 +413,7 @@ public struct DefaultRouteCandidateScorer: RouteCandidateScoring {
     public func score(candidate: RouteCandidate, request: RouteGenerationRequest, context: RoutePlanningContext) throws -> RouteScore {
         let actualDistance = haversineLength(candidate.localPath.points)
         guard actualDistance.isFinite, actualDistance > 0 else { throw RoutePlanningIssue.invalidCandidate }
-        let distanceFit = max(0, 1 - abs(actualDistance - context.targetDistanceMeters) / context.targetDistanceMeters)
+        let distanceFit = context.distancePreference.fit(for: actualDistance)
         let fidelity = normalizedShapeFidelity(actual: candidate.localPath.points, requested: request.shapeSpec.normalizedPath)
         let pointCount = candidate.normalizedPath.strokes.reduce(0) { $0 + $1.points.count }
         let complexity = min(1, Double(max(0, pointCount - 2)) / 2046)
@@ -185,11 +428,14 @@ public struct DefaultRouteCandidateValidator: RouteCandidateValidating {
         guard candidate.normalizedPath == request.shapeSpec.normalizedPath else { return .unavailable(.invalidCandidate) }
         let actualDistance = haversineLength(candidate.localPath.points)
         guard actualDistance.isFinite, actualDistance > 0,
-              abs(actualDistance - context.targetDistanceMeters) / context.targetDistanceMeters <= 0.02 else {
+              context.distancePreference.contains(actualDistance) else {
             return .unavailable(.invalidCandidate)
         }
         let score = try DefaultRouteCandidateScorer().score(candidate: candidate, request: request, context: context)
-        guard score.shapeFidelity >= 0.65 else { return .unavailable(.invalidCandidate) }
+        // A road-snapped route cannot reproduce free geometry exactly. Keep the safety boundary
+        // (every point still comes from MapKit walking directions), but accept a recognisable
+        // approximation and let scoring rank the strongest shape instead of rejecting them all.
+        guard score.shapeFidelity >= 0.42 else { return .unavailable(.invalidCandidate) }
         return .feasible(score)
     }
 }
@@ -261,42 +507,150 @@ public struct DeterministicWalkingWaypointProjector: WalkingRouteWaypointProject
     }
 }
 
-/// Production walking adapter. It obtains every leg from MapKit, concatenates those road
-/// polylines in shape order, then rejects routes that do not meet distance and shape fidelity.
+public struct WalkingRouteLeg: Equatable, Sendable {
+    public let points: [GeographicPoint]
+    public init(points: [GeographicPoint]) throws {
+        guard points.count >= 2 else { throw RoutePlanningIssue.noCandidate }
+        self.points = points
+    }
+}
+
+/// Injectable live-routing seam. Tests provide a deterministic leg provider and never invoke
+/// MKDirections or the network.
+public protocol WalkingRouteLegProviding: Sendable {
+    func walkingLeg(from source: GeographicPoint, to destination: GeographicPoint) async throws -> WalkingRouteLeg
+}
+
+public struct MapKitWalkingRouteLegProvider: WalkingRouteLegProviding {
+    public init() {}
+
+    public func walkingLeg(from source: GeographicPoint, to destination: GeographicPoint) async throws -> WalkingRouteLeg {
+        let request = MKDirections.Request()
+        request.transportType = .walking
+        request.requestsAlternateRoutes = false
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: source.latitude, longitude: source.longitude)))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: destination.latitude, longitude: destination.longitude)))
+        let directions = MKDirections(request: request)
+        do {
+            return try await withTaskCancellationHandler(operation: {
+                try Task.checkCancellation()
+                let response = try await directions.calculate()
+                guard let route = response.routes.first else { throw RoutePlanningIssue.noCandidate }
+                let mapPoints = route.polyline.points()
+                let points = (0..<route.polyline.pointCount).compactMap { index in
+                    let coordinate = mapPoints[index].coordinate
+                    return try? GeographicPoint(latitude: coordinate.latitude, longitude: coordinate.longitude)
+                }
+                return try WalkingRouteLeg(points: points)
+            }, onCancel: { directions.cancel() })
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let issue as RoutePlanningIssue {
+            throw issue
+        } catch let error as NSError where error.domain == MKErrorDomain
+            && (error.code == MKError.Code.directionsNotFound.rawValue
+                || error.code == MKError.Code.placemarkNotFound.rawValue) {
+            throw RoutePlanningIssue.noCandidate
+        } catch {
+            throw RoutePlanningIssue.providerUnavailable
+        }
+    }
+}
+
+/// Production walking adapter. It obtains every leg through an injected seam, concatenates road
+/// polylines in shape order, and never falls back to SyntheticRouteProvider on a live failure.
 public struct MapKitRouteProvider: MapRoutePlanning {
     public let waypointProjector: any WalkingRouteWaypointProjecting
-    public init(waypointProjector: any WalkingRouteWaypointProjecting = DeterministicWalkingWaypointProjector()) {
+    public let legProvider: any WalkingRouteLegProviding
+
+    public init(
+        waypointProjector: any WalkingRouteWaypointProjecting = DeterministicWalkingWaypointProjector(),
+        legProvider: any WalkingRouteLegProviding = MapKitWalkingRouteLegProvider()
+    ) {
         self.waypointProjector = waypointProjector
+        self.legProvider = legProvider
     }
 
     public func generate(_ request: RouteGenerationRequest, context: RoutePlanningContext) async throws -> [RouteCandidate] {
         var candidates: [RouteCandidate] = []
-        for index in 0..<request.candidateLimit {
+        var providerFailureCount = 0
+        var attemptedPlanCount = 0
+        let desiredCandidateCount = request.candidateLimit
+        let headingOffsets = [0.0, 45.0, 315.0, 90.0, 270.0, 135.0, 225.0, 180.0]
+        let distanceTargets = context.distancePreference.searchTargets
+
+        // Candidate limits control what the user receives, not how thoroughly the local solver
+        // searches. Explore multiple rotations and return only the best requested road routes.
+        for (trialIndex, headingOffset) in headingOffsets.enumerated() {
             try Task.checkCancellation()
-            // The walking network changes the length of a geometric projection. Re-project from
-            // MapKit's measured length, while retaining the original strict validation contract.
-            var projectedDistance = context.targetDistanceMeters
-            for _ in 0..<4 {
-                let projectionContext = try RoutePlanningContext(anchor: context.anchor, targetDistanceMeters: projectedDistance, headingDegrees: context.headingDegrees)
-                guard let points = try await roadPath(request: request, context: projectionContext, candidateIndex: index) else { break }
-                let localPath = try LocalRoutePath(points: points)
-                let distance = haversineLength(points)
-                guard distance.isFinite, distance > 0 else { break }
-                let identifier = RouteID(rawValue: stableRouteUUID(request, context, index))
-                let provisional = try RouteCandidate(id: identifier, normalizedPath: request.shapeSpec.normalizedPath, localPath: localPath, estimatedDistanceMeters: distance, score: 1)
-                let score = try DefaultRouteCandidateScorer().score(candidate: provisional, request: request, context: context)
-                let candidate = try RouteCandidate(id: identifier, normalizedPath: request.shapeSpec.normalizedPath, localPath: localPath, estimatedDistanceMeters: distance, score: score.total)
-                if case .feasible = try DefaultRouteCandidateValidator().validate(candidate: candidate, request: request, context: context) {
-                    candidates.append(candidate)
-                    break
+            attemptedPlanCount += 1
+            let desiredDistance = distanceTargets[trialIndex % distanceTargets.count]
+            var projectedDistance = desiredDistance
+            let heading = (context.headingDegrees + headingOffset).truncatingRemainder(dividingBy: 360)
+
+            do {
+                // Road snapping changes geometric length. Refine twice after the initial pass,
+                // while retaining the same road-only validation boundary.
+                for _ in 0..<3 {
+                    let projectionContext = try RoutePlanningContext(
+                        anchor: context.anchor,
+                        targetDistanceMeters: projectedDistance,
+                        headingDegrees: heading
+                    )
+                    guard let points = try await roadPath(request: request, context: projectionContext, candidateIndex: 0) else { break }
+                    let localPath = try LocalRoutePath(points: points)
+                    let distance = haversineLength(points)
+                    guard distance.isFinite, distance > 0 else { break }
+                    let identifier = RouteID(rawValue: stableRouteUUID(request, context, trialIndex))
+                    let provisional = try RouteCandidate(
+                        id: identifier,
+                        normalizedPath: request.shapeSpec.normalizedPath,
+                        localPath: localPath,
+                        estimatedDistanceMeters: distance,
+                        score: 1
+                    )
+                    let score = try DefaultRouteCandidateScorer().score(candidate: provisional, request: request, context: context)
+                    let candidate = try RouteCandidate(
+                        id: identifier,
+                        normalizedPath: request.shapeSpec.normalizedPath,
+                        localPath: localPath,
+                        estimatedDistanceMeters: distance,
+                        expectedDurationSeconds: Int((distance / 1.25).rounded()),
+                        score: score.total
+                    )
+                    if case .feasible = try DefaultRouteCandidateValidator().validate(candidate: candidate, request: request, context: context) {
+                        candidates.append(candidate)
+                        break
+                    }
+                    let adjustedDistance = projectedDistance * desiredDistance / distance
+                    guard adjustedDistance.isFinite, (100...50_000).contains(adjustedDistance) else { break }
+                    projectedDistance = adjustedDistance
                 }
-                let adjustedDistance = projectedDistance * context.targetDistanceMeters / distance
-                guard adjustedDistance.isFinite, (100...50_000).contains(adjustedDistance) else { break }
-                projectedDistance = adjustedDistance
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let issue as RoutePlanningIssue {
+                if issue == .providerUnavailable { providerFailureCount += 1 }
+            }
+
+            if candidates.count >= desiredCandidateCount,
+               candidates.max(by: { $0.score < $1.score })?.score ?? 0 >= 72 {
+                break
             }
         }
-        guard !candidates.isEmpty else { throw RoutePlanningIssue.noCandidate }
-        return candidates
+
+        guard !candidates.isEmpty else {
+            if providerFailureCount == attemptedPlanCount { throw RoutePlanningIssue.providerUnavailable }
+            throw RoutePlanningIssue.noCandidate
+        }
+        return Array(
+            candidates
+                .sorted { lhs, rhs in
+                    lhs.score == rhs.score
+                        ? lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+                        : lhs.score > rhs.score
+                }
+                .prefix(desiredCandidateCount)
+        )
     }
 
     private func roadPath(request: RouteGenerationRequest, context: RoutePlanningContext, candidateIndex: Int) async throws -> [GeographicPoint]? {
@@ -304,38 +658,110 @@ public struct MapKitRouteProvider: MapRoutePlanning {
         guard waypoints.count >= 2 else { return nil }
         var points: [GeographicPoint] = []
         for pair in zip(waypoints, waypoints.dropFirst()) {
-            let route = try await walkingRoute(from: pair.0, to: pair.1)
-            let leg = coordinates(from: route.polyline)
-            guard leg.count >= 2 else { return nil }
-            if let previous = points.last, haversineDistance(previous, leg[0]) > 30 { return nil }
-            if points.isEmpty { points.append(contentsOf: leg) }
-            else { points.append(contentsOf: leg.dropFirst()) }
+            try Task.checkCancellation()
+            let leg: WalkingRouteLeg
+            do { leg = try await legProvider.walkingLeg(from: pair.0, to: pair.1) }
+            catch is CancellationError { throw CancellationError() }
+            catch let issue as RoutePlanningIssue { throw issue }
+            catch { throw RoutePlanningIssue.providerUnavailable }
+            guard leg.points.count >= 2 else { return nil }
+            if let previous = points.last, let first = leg.points.first, haversineDistance(previous, first) > 30 { return nil }
+            if points.isEmpty { points.append(contentsOf: leg.points) }
+            else { points.append(contentsOf: leg.points.dropFirst()) }
         }
         return points.count >= 2 ? points : nil
     }
+}
 
-    private func walkingRoute(from source: GeographicPoint, to destination: GeographicPoint) async throws -> MKRoute {
-        let request = MKDirections.Request()
-        request.transportType = .walking
-        request.requestsAlternateRoutes = false
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: source.latitude, longitude: source.longitude)))
-        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: destination.latitude, longitude: destination.longitude)))
+public enum LocalRouteProjectRepositoryError: Error, Equatable, Sendable {
+    case corruptStore
+    case scopeMismatch
+    case projectConflict
+    case writeFailed
+}
+
+private struct StoredRouteProjects: Codable, Sendable {
+    let version: Int
+    let scope: RouteProjectProfileScope
+    let projects: [RouteProject]
+
+    init(scope: RouteProjectProfileScope, projects: [RouteProject]) {
+        self.version = 1
+        self.scope = scope
+        self.projects = projects
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try values.decode(Int.self, forKey: .version)
+        guard version == 1 else { throw LocalRouteProjectRepositoryError.corruptStore }
+        self.version = version
+        self.scope = try values.decode(RouteProjectProfileScope.self, forKey: .scope)
+        self.projects = try values.decode([RouteProject].self, forKey: .projects)
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, scope, projects }
+}
+
+/// Atomic, profile-scoped implementation of Domain.RouteProjectRepository. The only quota value
+/// it returns is derived after both the write and validating reload succeed; RouteCore never calls
+/// PurchaseKit itself.
+public actor LocalRouteProjectRepository: RouteProjectRepository {
+    private let scope: RouteProjectProfileScope
+    private let storeURL: URL
+    private let fileManager: FileManager
+
+    public init(profileScope: RouteProjectProfileScope, storageDirectory: URL, fileManager: FileManager = .default) {
+        self.scope = profileScope
+        self.storeURL = storageDirectory.appendingPathComponent("route-projects-\(profileScope.rawValue.uuidString.lowercased()).json", isDirectory: false)
+        self.fileManager = fileManager
+    }
+
+    public func persist(_ project: RouteProject) async throws -> PersistedRouteProject {
+        var state = try loadState()
+        guard state.scope == scope else { throw LocalRouteProjectRepositoryError.scopeMismatch }
+        if let existing = state.projects.first(where: { $0.id == project.id }) {
+            guard existing == project else { throw LocalRouteProjectRepositoryError.projectConflict }
+            return persistedIdentity(for: existing)
+        }
+        state = StoredRouteProjects(scope: scope, projects: state.projects + [project])
+        try atomicallyWrite(state)
+        let verified = try loadState()
+        guard verified.scope == scope, verified.projects.contains(project) else { throw LocalRouteProjectRepositoryError.writeFailed }
+        return persistedIdentity(for: project)
+    }
+
+    public func projects() async throws -> [RouteProject] {
+        let state = try loadState()
+        guard state.scope == scope else { throw LocalRouteProjectRepositoryError.scopeMismatch }
+        return state.projects
+    }
+
+    private func persistedIdentity(for project: RouteProject) -> PersistedRouteProject {
+        PersistedRouteProject(projectID: project.id, quotaConsumptionID: RouteQuotaConsumptionID(rawValue: project.id.rawValue))
+    }
+
+    private func loadState() throws -> StoredRouteProjects {
+        guard fileManager.fileExists(atPath: storeURL.path) else { return StoredRouteProjects(scope: scope, projects: []) }
         do {
-            let response = try await MKDirections(request: request).calculate()
-            guard let route = response.routes.first else { throw RoutePlanningIssue.noCandidate }
-            return route
-        } catch is CancellationError {
-            throw CancellationError()
+            let bytes = try Data(contentsOf: storeURL)
+            let state = try JSONDecoder().decode(StoredRouteProjects.self, from: bytes)
+            guard state.scope == scope else { throw LocalRouteProjectRepositoryError.scopeMismatch }
+            return state
+        } catch let failure as LocalRouteProjectRepositoryError {
+            throw failure
         } catch {
-            throw RoutePlanningIssue.providerUnavailable
+            throw LocalRouteProjectRepositoryError.corruptStore
         }
     }
 
-    private func coordinates(from polyline: MKPolyline) -> [GeographicPoint] {
-        let mapPoints = polyline.points()
-        return (0..<polyline.pointCount).compactMap { index in
-            let coordinate = mapPoints[index].coordinate
-            return try? GeographicPoint(latitude: coordinate.latitude, longitude: coordinate.longitude)
+    private func atomicallyWrite(_ state: StoredRouteProjects) throws {
+        do {
+            try fileManager.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let bytes = try JSONEncoder().encode(state)
+            try bytes.write(to: storeURL, options: .atomic)
+        } catch {
+            throw LocalRouteProjectRepositoryError.writeFailed
         }
     }
 }

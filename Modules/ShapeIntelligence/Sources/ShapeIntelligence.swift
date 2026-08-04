@@ -45,6 +45,13 @@ public struct ShapeTransform: Codable, Equatable, Hashable, Sendable {
         guard rotationRadians.isFinite else { throw ShapeIntelligenceError.invalidSketch }
         self.rotationRadians = rotationRadians; self.mirrorHorizontally = mirrorHorizontally
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(rotationRadians: values.decode(Double.self, forKey: .rotationRadians), mirrorHorizontally: values.decode(Bool.self, forKey: .mirrorHorizontally))
+    }
+
+    private enum CodingKeys: String, CodingKey { case rotationRadians, mirrorHorizontally }
 }
 
 public enum NormalizedShapeAnchorKind: String, Codable, Sendable { case start, end, corner }
@@ -53,6 +60,13 @@ public struct NormalizedShapeAnchor: Codable, Equatable, Hashable, Sendable {
     public let kind: NormalizedShapeAnchorKind
     public let point: Domain.NormalizedPoint
     public init(kind: NormalizedShapeAnchorKind, point: Domain.NormalizedPoint) { self.kind = kind; self.point = point }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(kind: try values.decode(NormalizedShapeAnchorKind.self, forKey: .kind), point: try values.decode(Domain.NormalizedPoint.self, forKey: .point))
+    }
+
+    private enum CodingKeys: String, CodingKey { case kind, point }
 }
 
 /// Intent is deliberately a template suggestion, never coordinates or an executable route.
@@ -63,14 +77,31 @@ public struct ShapeIntent: Codable, Equatable, Sendable {
         guard confidence.isFinite, (0...1).contains(confidence) else { throw ShapeIntelligenceError.invalidSketch }
         self.suggestedTemplate = suggestedTemplate; self.confidence = confidence
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(suggestedTemplate: values.decodeIfPresent(ShapeTemplate.self, forKey: .suggestedTemplate), confidence: values.decode(Double.self, forKey: .confidence))
+    }
+
+    private enum CodingKeys: String, CodingKey { case suggestedTemplate, confidence }
 }
 
 public enum ShapeIntentProviderKind: String, Codable, Equatable, Sendable { case deterministic, coreMLVision, foundationModels, mlKit }
+
+/// Inputs remain structured and local. Natural-language input never gains a coordinate or route
+/// interpretation in this module.
+public enum ShapeInput: Sendable {
+    case template(TemplateShapeRequest)
+    case customSketch([SketchStrokeInput])
+    case localIntent(String)
+}
 
 public protocol ShapeTemplateProviding: Sendable { func makeShape(_ request: TemplateShapeRequest) throws -> ShapeSpec }
 public protocol SketchNormalizing: Sendable { func normalize(_ strokes: [SketchStrokeInput]) throws -> SketchNormalizationResult }
 public protocol ShapeAnchorGenerating: Sendable { func anchors(for path: NormalizedPath) throws -> [NormalizedShapeAnchor] }
 public protocol ShapeIntentInterpreting: Sendable { func interpretLocally(text: String) async throws -> ShapeIntent }
+public protocol VisionImageClassifying: Sendable { func classify(_ image: CGImage) throws -> (identifier: String, confidence: Double) }
+public protocol OnDeviceModelAvailabilityChecking: Sendable { func isAvailable() -> Bool }
 
 public struct DefaultShapeTemplateProvider: ShapeTemplateProviding {
     public init() {}
@@ -229,26 +260,52 @@ public struct DeterministicShapeIntentInterpreter: ShapeIntentInterpreting {
     }
 }
 
-/// Vision adapter for an optional bundled Core ML model. It has a deterministic text fallback
-/// when no model asset is installed, so model absence never becomes a coordinate generator.
+public struct SystemVisionImageClassifier: VisionImageClassifying {
+    public init() {}
+    public func classify(_ image: CGImage) throws -> (identifier: String, confidence: Double) {
+        let request = VNClassifyImageRequest()
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        guard let result = request.results?.first else { return ("", 0) }
+        return (result.identifier, Double(result.confidence))
+    }
+}
+
+/// Adapter for an optional bundled Core ML/Vision capability. The concrete system classifier is
+/// injectable for deterministic tests, but a missing model/runtime never becomes a guessed route
+/// or implicit deterministic fallback; callers choose that fallback explicitly.
 public struct CoreMLVisionShapeIntentInterpreter: ShapeIntentInterpreting, Sendable {
     public let modelURL: URL?
-    private let fallback = DeterministicShapeIntentInterpreter()
+    public let classifier: any VisionImageClassifying
+    private let deterministic = DeterministicShapeIntentInterpreter()
 
-    public init(modelURL: URL? = nil) { self.modelURL = modelURL }
-    public func interpretLocally(text: String) async throws -> ShapeIntent { try fallback.intent(from: text) }
+    public init(modelURL: URL? = nil, classifier: any VisionImageClassifying = SystemVisionImageClassifier()) {
+        self.modelURL = modelURL
+        self.classifier = classifier
+    }
+
+    public func interpretLocally(text _: String) async throws -> ShapeIntent {
+        guard modelURL != nil else { throw ShapeIntelligenceError.modelUnavailable }
+        // Text is not silently reinterpreted by this image/model adapter.
+        throw ShapeIntelligenceError.unavailable
+    }
 
     public func loadBundledModel() throws -> MLModel {
         guard let modelURL else { throw ShapeIntelligenceError.modelUnavailable }
-        return try MLModel(contentsOf: modelURL, configuration: MLModelConfiguration())
+        do { return try MLModel(contentsOf: modelURL, configuration: MLModelConfiguration()) }
+        catch { throw ShapeIntelligenceError.modelUnavailable }
     }
 
     public func classify(image: CGImage) throws -> ShapeIntent {
-        let request = VNClassifyImageRequest()
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        guard let result = request.results?.first else { return try ShapeIntent(suggestedTemplate: nil, confidence: 0) }
-        return try fallback.intent(from: result.identifier).withConfidence(Double(result.confidence))
+        guard modelURL != nil else { throw ShapeIntelligenceError.modelUnavailable }
+        let result = try classifier.classify(image)
+        return try deterministic.intent(from: result.identifier).withConfidence(result.confidence)
     }
+}
+
+public struct StaticOnDeviceModelAvailability: OnDeviceModelAvailabilityChecking {
+    public let available: Bool
+    public init(available: Bool) { self.available = available }
+    public func isAvailable() -> Bool { available }
 }
 
 #if canImport(FoundationModels)
@@ -256,15 +313,26 @@ public struct CoreMLVisionShapeIntentInterpreter: ShapeIntentInterpreting, Senda
 /// back through the deterministic allow-list before returning it.
 @available(iOS 26.0, *)
 public struct FoundationModelsShapeIntentInterpreter: ShapeIntentInterpreting {
-    public init() {}
+    private let availability: any OnDeviceModelAvailabilityChecking
+    public init(availability: any OnDeviceModelAvailabilityChecking = RuntimeFoundationModelsAvailability()) { self.availability = availability }
     public func interpretLocally(text: String) async throws -> ShapeIntent {
-        guard SystemLanguageModel.default.isAvailable else { throw ShapeIntelligenceError.modelUnavailable }
+        guard availability.isAvailable(), SystemLanguageModel.default.isAvailable else { throw ShapeIntelligenceError.modelUnavailable }
         let session = LanguageModelSession(instructions: "Return only one of heart, star, dog, cat, lightning, crown, fish, or unknown. Never return coordinates.")
         let response = try await session.respond(to: text, options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 4))
         return try DeterministicShapeIntentInterpreter().intent(from: response.content)
     }
 }
 #endif
+
+public struct RuntimeFoundationModelsAvailability: OnDeviceModelAvailabilityChecking {
+    public init() {}
+    public func isAvailable() -> Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) { return SystemLanguageModel.default.isAvailable }
+        #endif
+        return false
+    }
+}
 
 /// Optional ML Kit boundary. No ML Kit dependency is added by this module; a host that links one
 /// can replace this interpreter with its concrete adapter without changing the public contract.

@@ -27,6 +27,7 @@ final class CompletionMatchingKitTests: XCTestCase {
 
     func testInvalidToleranceFailsClosed() {
         XCTAssertThrowsError(try DefaultPlannedRouteMatcher(onRouteToleranceMeters: 0))
+        XCTAssertThrowsError(try JSONDecoder().decode(RouteMatchExplanation.self, from: Data(#"{"spatialCoverage":2,"startProximityMeters":0,"endProximityMeters":0,"offRouteSegmentCount":0,"reverseTransitionCount":0,"skippedPlannedPointCount":0,"shapeSimilarity":0}"#.utf8)))
     }
 
     private func makeCandidate() throws -> RouteCandidate {

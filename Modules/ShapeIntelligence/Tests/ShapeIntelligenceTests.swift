@@ -48,6 +48,12 @@ final class ShapeIntelligenceTests: XCTestCase {
     func testOptionalAdaptersFailClosedWhenNoModelIsConfigured() async throws {
         XCTAssertThrowsError(try CoreMLVisionShapeIntentInterpreter().loadBundledModel())
         do {
+            _ = try await CoreMLVisionShapeIntentInterpreter().interpretLocally(text: "heart")
+            XCTFail("missing Core ML model must be explicit")
+        } catch let error as ShapeIntelligenceError {
+            XCTAssertEqual(error, .modelUnavailable)
+        }
+        do {
             _ = try await MLKitShapeIntentInterpreter().interpretLocally(text: "heart")
             XCTFail("ML Kit boundary must fail without a linked adapter")
         } catch {}
@@ -55,5 +61,12 @@ final class ShapeIntelligenceTests: XCTestCase {
             _ = try await UnavailableShapeIntentInterpreter().interpretLocally(text: "heart")
             XCTFail("unavailable adapter must fail")
         } catch {}
+        XCTAssertFalse(StaticOnDeviceModelAvailability(available: false).isAvailable())
+    }
+
+    func testValidatedDecodedIntentAndTransformRejectMalformedValues() throws {
+        XCTAssertThrowsError(try JSONDecoder().decode(ShapeIntent.self, from: Data(#"{"suggestedTemplate":"heart","confidence":1.1}"#.utf8)))
+        XCTAssertThrowsError(try JSONDecoder().decode(ShapeTransform.self, from: Data(#"{"rotationRadians":"NaN","mirrorHorizontally":false}"#.utf8)))
+        XCTAssertThrowsError(try DefaultShapeTransformer().apply(ShapeTransform(rotationRadians: .pi / 4), to: try NormalizedPath(strokes: [try NormalizedStroke(points: [try NormalizedPoint(x: 0, y: 0), try NormalizedPoint(x: 1, y: 0)])])))
     }
 }

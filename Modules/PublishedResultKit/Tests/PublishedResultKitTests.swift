@@ -3,18 +3,34 @@ import XCTest
 @testable import Domain
 
 final class PublishedResultKitTests: XCTestCase {
-    func testPolicyRequiresExplicitApprovalAndSafeImportedMetadata() throws {
-        let path = try NormalizedPath(strokes: [try NormalizedStroke(points: [try NormalizedPoint(x: 0, y: 0), try NormalizedPoint(x: 1, y: 1)])])
+    func testExplicitApprovalIsRequiredAndCapabilityIsNotCodable() throws {
         let policy = PublishedResultPolicy()
-        XCTAssertThrowsError(try policy.approve(roomID: RoomID(), normalizedArtwork: path, completionBand: .completed, revealState: .revealed, message: nil, userExplicitlyApproved: false))
+        let artwork = try makeArtwork()
+        XCTAssertThrowsError(try policy.approve(roomID: RoomID(), normalizedArtwork: artwork, completionBand: .completed, revealState: .eligible, message: nil, userExplicitlyApproved: false))
+
+        let approved = try policy.approve(roomID: RoomID(), normalizedArtwork: artwork, completionBand: .completed, revealState: .eligible, message: "Approved", userExplicitlyApproved: true)
+        XCTAssertTrue(approved.isAuthorized())
+        let restored = try JSONDecoder().decode(PublishedShapeResult.self, from: JSONEncoder().encode(approved.result))
+        XCTAssertEqual(restored, approved.result)
     }
 
-    func testLocalPathIsIrreversiblyNormalizedBeforeApproval() throws {
-        let local = try LocalRoutePath(points: [try GeographicPoint(latitude: 37.50123, longitude: 127.03123), try GeographicPoint(latitude: 37.50234, longitude: 127.03234)])
-        XCTAssertThrowsError(try PublishedResultPolicy().approve(roomID: RoomID(), localPath: local, completionBand: .completed, revealState: .revealed, message: nil, userExplicitlyApproved: true))
-        let approved = try PublishedResultPolicy(geometryPolicy: .normalizedWorkoutArtwork).approve(roomID: RoomID(), localPath: local, completionBand: .completed, revealState: .revealed, message: nil, userExplicitlyApproved: true)
-        let points = try XCTUnwrap(approved.result.normalizedArtwork.strokes.first?.points)
-        XCTAssertEqual(points.map(\.x), [0, 1])
-        XCTAssertEqual(points.map(\.y), [0, 1])
+    func testMessageAndGeometryAreFailClosedAndBounded() throws {
+        let policy = PublishedResultPolicy()
+        let artwork = try makeArtwork()
+        XCTAssertThrowsError(try policy.approve(roomID: RoomID(), normalizedArtwork: artwork, completionBand: .completed, revealState: .revealed, message: String(repeating: "x", count: 141), userExplicitlyApproved: true))
+
+        let dense = try NormalizedPath(strokes: [try NormalizedStroke(points: (0..<512).map { index in try! NormalizedPoint(x: Double(index) / 511, y: Double(index) / 511) })])
+        let approved = try policy.approve(roomID: RoomID(), normalizedArtwork: dense, completionBand: .completedRecently, revealState: .concealed, message: "exact line", userExplicitlyApproved: true)
+        XCTAssertLessThanOrEqual(approved.result.normalizedArtwork.strokes.reduce(0) { $0 + $1.points.count }, 256)
+        XCTAssertLessThanOrEqual(approved.result.normalizedArtwork.strokes.count, 16)
+    }
+
+    func testDecodedIdentifierIsValidated() throws {
+        let invalid = "{\"opaqueValue\":\"not-an-id\"}".data(using: .utf8)!
+        XCTAssertThrowsError(try JSONDecoder().decode(PublishedResultID.self, from: invalid))
+    }
+
+    private func makeArtwork() throws -> NormalizedPath {
+        try NormalizedPath(strokes: [try NormalizedStroke(points: [try NormalizedPoint(x: 0, y: 0), try NormalizedPoint(x: 1, y: 1)])])
     }
 }

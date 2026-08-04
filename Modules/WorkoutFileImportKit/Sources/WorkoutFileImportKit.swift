@@ -7,11 +7,16 @@ public enum WorkoutFileImportFailure: Error, Equatable, Sendable { case unsuppor
 public struct ParsedWorkoutFile: Equatable, Sendable {
     public let kind: WorkoutFileKind; public let pointCount: Int; public let durationSeconds: Int?; public let localPath: LocalRoutePath?
     public init(kind: WorkoutFileKind, pointCount: Int, durationSeconds: Int?, localPath: LocalRoutePath? = nil) { self.kind = kind; self.pointCount = pointCount; self.durationSeconds = durationSeconds; self.localPath = localPath }
+    public var recordedTrace: RecordedWorkoutTrace? { localPath.map(RecordedWorkoutTrace.init(localPath:)) }
 }
 public enum WorkoutFileImportResult: Equatable, Sendable { case accepted(ParsedWorkoutFile), rejected(WorkoutFileImportFailure) }
 public protocol WorkoutFileParsing: Sendable { func parse(_ request: WorkoutFileImportRequest) -> WorkoutFileImportResult }
 public protocol WorkoutFileImporting: Sendable { func validate(_ request: WorkoutFileImportRequest) -> WorkoutFileImportResult }
-public protocol PlannedRouteGPXExporting: Sendable { func export(_ path: LocalRoutePath) -> Data }
+public protocol PlannedRouteGPXExporting: Sendable {
+    /// Compatibility entry point; callers must pass the selected planned-route path only.
+    func export(_ path: LocalRoutePath) -> Data
+    func export(selectedCandidate: RouteCandidate) -> Data
+}
 
 public struct LocalPlannedRouteGPXExporter: PlannedRouteGPXExporting {
     public init() {}
@@ -19,6 +24,7 @@ public struct LocalPlannedRouteGPXExporter: PlannedRouteGPXExporting {
         let points = path.points.map { "<trkpt lat=\"\($0.latitude)\" lon=\"\($0.longitude)\"/>" }.joined()
         return Data("<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\" creator=\"ShapeRoom\"><trk><name>ShapeRoom planned route</name><trkseg>\(points)</trkseg></trk></gpx>".utf8)
     }
+    public func export(selectedCandidate: RouteCandidate) -> Data { export(selectedCandidate.localPath) }
 }
 
 public struct LocalWorkoutFileImporter: WorkoutFileImporting {

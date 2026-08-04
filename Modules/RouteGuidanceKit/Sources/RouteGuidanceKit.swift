@@ -12,9 +12,16 @@ public struct GuidanceCompletion: Equatable, Sendable { public let distanceMeter
     func pause()
     func resume()
     func temporaryLocalPath() async -> LocalRoutePath?
+    func temporaryTrace() async -> RecordedWorkoutTrace?
     func discardTemporaryTrace() async
 }
-@MainActor public extension RouteGuiding { func temporaryLocalPath() async -> LocalRoutePath? { nil } }
+@MainActor public extension RouteGuiding {
+    func temporaryLocalPath() async -> LocalRoutePath? { nil }
+    func temporaryTrace() async -> RecordedWorkoutTrace? {
+        guard let localPath = await temporaryLocalPath() else { return nil }
+        return RecordedWorkoutTrace(localPath: localPath)
+    }
+}
 
 #if canImport(CoreLocation)
 @MainActor public final class CoreLocationGuideOnly: NSObject, @preconcurrency CLLocationManagerDelegate, @unchecked Sendable, RouteGuiding {
@@ -40,20 +47,14 @@ public struct GuidanceCompletion: Equatable, Sendable { public let distanceMeter
 public struct CoreLocationGuideOnly: RouteGuiding { public init() {} ; public func beginGuideOnly() async -> RouteGuidanceState { .permissionDenied }; public func pause() {}; public func resume() {}; public func discardTemporaryTrace() async {} }
 #endif
 
-@MainActor public struct DemoRouteGuidance: RouteGuiding {
-    private let plannedRoute: LocalRoutePath?
-    public init(plannedRoute: LocalRoutePath? = nil) { self.plannedRoute = plannedRoute }
+@MainActor public final class DemoRouteGuidance: RouteGuiding, @unchecked Sendable {
+    private var temporaryTracePath: LocalRoutePath?
+    public init(plannedRoute: LocalRoutePath? = nil) { self.temporaryTracePath = plannedRoute }
     public func beginGuideOnly() async -> RouteGuidanceState { .guiding }
     public func pause() {}
     public func resume() {}
-    public func temporaryLocalPath() async -> LocalRoutePath? {
-        if let plannedRoute { return plannedRoute }
-        return try? LocalRoutePath(points: [
-            try! GeographicPoint(latitude: 37.5665, longitude: 126.9780),
-            try! GeographicPoint(latitude: 37.5667, longitude: 126.9783)
-        ])
-    }
-    public func discardTemporaryTrace() async {}
+    public func temporaryLocalPath() async -> LocalRoutePath? { temporaryTracePath }
+    public func discardTemporaryTrace() async { temporaryTracePath = nil }
 }
 
 private func haversineMeters(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double { let dLat = (lat2 - lat1) * .pi / 180; let dLon = (lon2 - lon1) * .pi / 180; let a = pow(sin(dLat / 2), 2) + cos(lat1 * .pi / 180) * cos(lat2 * .pi / 180) * pow(sin(dLon / 2), 2); return 6_371_000 * 2 * atan2(sqrt(a), sqrt(max(0, 1 - a))) }

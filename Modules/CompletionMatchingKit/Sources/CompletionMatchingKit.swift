@@ -12,6 +12,13 @@ public struct MatchConfidence: Codable, Equatable, Sendable {
         guard value.isFinite, (0...1).contains(value) else { throw CompletionMatchingError.malformedPath }
         self.value = value; self.band = band
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(value: values.decode(Double.self, forKey: .value), band: values.decode(CompletionBand.self, forKey: .band))
+    }
+
+    private enum CodingKeys: String, CodingKey { case value, band }
 }
 
 /// Aggregate evidence for a locally evaluated result. No raw actual-path coordinate is retained.
@@ -23,12 +30,48 @@ public struct RouteMatchExplanation: Codable, Equatable, Sendable {
     public let reverseTransitionCount: Int
     public let skippedPlannedPointCount: Int
     public let shapeSimilarity: Double
+
+    public init(spatialCoverage: Double, startProximityMeters: Double, endProximityMeters: Double, offRouteSegmentCount: Int, reverseTransitionCount: Int, skippedPlannedPointCount: Int, shapeSimilarity: Double) throws {
+        guard [spatialCoverage, shapeSimilarity].allSatisfy({ $0.isFinite && (0...1).contains($0) }),
+              startProximityMeters.isFinite, startProximityMeters >= 0,
+              endProximityMeters.isFinite, endProximityMeters >= 0,
+              offRouteSegmentCount >= 0, reverseTransitionCount >= 0, skippedPlannedPointCount >= 0 else {
+            throw CompletionMatchingError.malformedPath
+        }
+        self.spatialCoverage = spatialCoverage
+        self.startProximityMeters = startProximityMeters
+        self.endProximityMeters = endProximityMeters
+        self.offRouteSegmentCount = offRouteSegmentCount
+        self.reverseTransitionCount = reverseTransitionCount
+        self.skippedPlannedPointCount = skippedPlannedPointCount
+        self.shapeSimilarity = shapeSimilarity
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(spatialCoverage: values.decode(Double.self, forKey: .spatialCoverage), startProximityMeters: values.decode(Double.self, forKey: .startProximityMeters), endProximityMeters: values.decode(Double.self, forKey: .endProximityMeters), offRouteSegmentCount: values.decode(Int.self, forKey: .offRouteSegmentCount), reverseTransitionCount: values.decode(Int.self, forKey: .reverseTransitionCount), skippedPlannedPointCount: values.decode(Int.self, forKey: .skippedPlannedPointCount), shapeSimilarity: values.decode(Double.self, forKey: .shapeSimilarity))
+    }
+
+    private enum CodingKeys: String, CodingKey { case spatialCoverage, startProximityMeters, endProximityMeters, offRouteSegmentCount, reverseTransitionCount, skippedPlannedPointCount, shapeSimilarity }
 }
 
 public struct PlannedRouteMatch: Codable, Equatable, Sendable {
     public let candidateID: RouteID
     public let confidence: MatchConfidence
     public let explanation: RouteMatchExplanation
+
+    public init(candidateID: RouteID, confidence: MatchConfidence, explanation: RouteMatchExplanation) {
+        self.candidateID = candidateID
+        self.confidence = confidence
+        self.explanation = explanation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(candidateID: try values.decode(RouteID.self, forKey: .candidateID), confidence: try values.decode(MatchConfidence.self, forKey: .confidence), explanation: try values.decode(RouteMatchExplanation.self, forKey: .explanation))
+    }
+
+    private enum CodingKeys: String, CodingKey { case candidateID, confidence, explanation }
 }
 
 public protocol PlannedRouteMatching: Sendable {
@@ -76,11 +119,14 @@ public struct DefaultPlannedRouteMatcher: PlannedRouteMatching {
         let skipPenalty = min(0.20, Double(skipped) / Double(max(1, planned.count - 1)) * 0.20)
         let similarity = max(0, min(1, 0.70 * coverage + 0.30 * endpointScore - reversePenalty - skipPenalty))
         let band: CompletionBand = similarity >= 0.80 ? .matched : (similarity >= 0.45 ? .partial : .notMatched)
-        return try PlannedRouteMatch(candidateID: candidate.id, confidence: MatchConfidence(value: similarity, band: band), explanation: RouteMatchExplanation(spatialCoverage: coverage, startProximityMeters: startDistance, endProximityMeters: endDistance, offRouteSegmentCount: offRouteSegments, reverseTransitionCount: reverseTransitions, skippedPlannedPointCount: skipped, shapeSimilarity: similarity))
+        return PlannedRouteMatch(candidateID: candidate.id, confidence: try MatchConfidence(value: similarity, band: band), explanation: try RouteMatchExplanation(spatialCoverage: coverage, startProximityMeters: startDistance, endProximityMeters: endDistance, offRouteSegmentCount: offRouteSegments, reverseTransitionCount: reverseTransitions, skippedPlannedPointCount: skipped, shapeSimilarity: similarity))
     }
 
     private func nearestPlannedIndexAndDistance(for point: GeographicPoint, planned: [GeographicPoint]) -> (index: Int, distance: Double) {
-        planned.enumerated().map { ($0.offset, haversineDistance(point, $0.element)) }.min { $0.1 < $1.1 }!
+        guard let nearest = planned.enumerated().map({ ($0.offset, haversineDistance(point, $0.element)) }).min(by: { $0.1 < $1.1 }) else {
+            return (0, .infinity)
+        }
+        return nearest
     }
 
     private func uniqueCoverage(indices: [Int], plannedPointCount: Int) -> Double { Double(Set(indices).count) / Double(max(1, plannedPointCount)) }
