@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "demo-heart-offline",
-  "launchArguments": ["-SRDemoFixture", "heart", "-SRDisableExternalServices", "YES"],
-  "steps": ["onboarding.next", "onboarding.next", "onboarding.next", "demo.finish", "onboarding.next", "onboarding.next", "tab.create", "demo.choose", "demo.candidate", "demo.start", "demo.finish", "result.title"],
-  "expectedIdentifiers": ["onboarding.next", "onboarding.demo.badge", "demo.finish", "tab.create", "demo.choose", "demo.candidate", "demo.start", "result.title", "privacy.preview"],
+  "launchArguments": ["-SRResetMemberState", "-SRDemoAccount", "-SRDemoFixture", "heart", "-SRDisableExternalServices", "YES"],
+  "steps": ["account.demo.signin", "tab.create", "create.map", "create.offline-demo", "demo.choose", "demo.candidate", "demo.start", "run.tracking-method", "run.method.guideOnly", "run.method.continue", "run.guide.map", "demo.finish", "run.sanitized-confirmation", "run.room-submit", "run.reveal-result", "result.title"],
+  "expectedIdentifiers": ["account.gate", "account.demo.signin", "tab.dock.create", "tab.create", "create.location-source", "create.map", "create.offline-demo", "demo.choose", "demo.candidate", "demo.start", "run.tracking-method", "run.method.guideOnly", "run.method.continue", "run.guide.map", "run.sanitized-confirmation", "run.room-submit", "run.reveal-result", "result.title", "privacy.preview"],
   "expectedTextTokens": ["DEMO", "Result"],
   "screenshotName": "demo-result.png"
 }

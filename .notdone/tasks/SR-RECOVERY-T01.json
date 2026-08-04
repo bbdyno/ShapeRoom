@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RECOVERY-T01",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "PASS",
+  "verified_at": "2026-08-04T01:10:33Z",
+  "verification_result": "101 passed, 0 failed, 0 skipped",
+  "dependencies": ["SR-G0-T01"],
+  "command": "scripts/verification/verify_local_mvp.sh",
+  "verification_commands": [
+    "scripts/verification/run_tuist.sh generate --no-open",
+    "scripts/verification/verify_local_mvp.sh",
+    "git diff --check"
+  ],
+  "allowed_paths": [
+    "App/**", "Config/**", "Modules/**", "Tests/**", "Project.swift",
+    "Documentation/**", "Harness/**", "scripts/**", ".notdone/**"
+  ],
+  "required_verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-RECOVERY-T01"
+}

@@ -7,14 +7,27 @@
     "approved-execplans",
     "tuist-generate",
     "simulator-build",
-    "demo-create-route-run-result",
-    "mock-room-challenge",
-    "free-pro-policy",
+    "mapkit-corelocation-current-search-center-pin",
+    "coreml-vision-foundation-models-fallback",
+    "road-aware-create-route-run-result",
+    "seeded-demo-repositories",
+    "private-room-mission-log-reaction-recap",
+    "cloudkit-ckshare-offline-queue",
+    "local-and-remote-notification-boundaries",
+    "healthkit-read-only-post-route-permission",
+    "healthkit-route-matching-and-fallbacks",
+    "guide-only-no-workout-creation",
+    "gpx-fit-tcx-import-boundaries",
+    "explicit-sanitized-published-result",
+    "free-4-standard-1-precision-preview",
+    "pro-60-standard-30-precision-storekit-pricing",
+    "free-pro-room-and-guest-pass-policy",
+    "design-system-consumed-by-feature-screens",
     "route-capsule",
-    "privacy-mask",
+    "raw-gps-local-normalized-share-privacy",
     "unit-tests",
     "integration-tests",
-    "proof-reconciliation"
+    "behavioral-proof-reconciliation"
   ],
   "external_evidence_required": false,
   "allowed_final_states": [
@@ -23,4 +36,3 @@
     "BLOCKED_WITH_EXACT_CAUSE"
   ]
 }
-

@@ -1,0 +1,21 @@
+{
+  "task_id": "SR-RECOVERY-T01",
+  "goal_id": "SR-MVP-002",
+  "status": "PASS",
+  "final_state": "LOCAL_MVP_COMPLETE",
+  "verified_at": "2026-08-04T01:10:33Z",
+  "simulator": "iPhone 17 Pro (FD0EABE9-87FC-4CC4-AD62-04D92599F86F), iOS 26.2",
+  "tests": {
+    "core_unit_and_integration": { "passed": 99, "failed": 0, "skipped": 0 },
+    "offline_create_run_result_ui": { "passed": 1, "failed": 0, "skipped": 0 },
+    "rooms_social_canvas_ui": { "passed": 1, "failed": 0, "skipped": 0 },
+    "total": { "passed": 101, "failed": 0, "skipped": 0 }
+  },
+  "contract_scan": "PASS",
+  "g0_bootstrap": "PASS",
+  "demo_smoke": "PASS",
+  "diff_check": "PASS",
+  "independent_contract_audit": "CLEAN_NO_P0_P1",
+  "external_evidence_required_by_contract": false,
+  "physical_device_or_live_service_claimed": false
+}

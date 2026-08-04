@@ -46,7 +46,7 @@ import json
 import pathlib
 import sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text())
-expected = "ShapeRoomUITests/testDemoCreatesCandidateRunsAndShowsPrivacySafeResult()"
+expected = "ShapeRoomUITests/testOfflineDemoTraversesCreateCandidateRouteRunAndResult()"
 for group in manifest:
     if group.get("testIdentifier") != expected:
         continue
@@ -73,6 +73,6 @@ python3 - "$artifacts/demo-result.json" "$udid" "$sha" "$exported_file" "$sugges
 import json
 import pathlib
 import sys
-pathlib.Path(sys.argv[1]).write_text(json.dumps({"schemaVersion": 1, "fixture": "demo-heart-offline", "udid": sys.argv[2], "resultIdentifier": "result.title", "privacyIdentifier": "privacy.preview", "cleanInstall": True, "source": "xcresult-attachment", "testIdentifier": "ShapeRoomUITests/testDemoCreatesCandidateRunsAndShowsPrivacySafeResult()", "exportedAttachment": sys.argv[4], "suggestedAttachment": sys.argv[5], "sha256": sys.argv[3]}, indent=2) + "\n")
+pathlib.Path(sys.argv[1]).write_text(json.dumps({"schemaVersion": 1, "fixture": "demo-heart-offline", "udid": sys.argv[2], "resultIdentifier": "result.title", "privacyIdentifier": "privacy.preview", "cleanInstall": True, "source": "xcresult-attachment", "testIdentifier": "ShapeRoomUITests/testOfflineDemoTraversesCreateCandidateRouteRunAndResult()", "exportedAttachment": sys.argv[4], "suggestedAttachment": sys.argv[5], "sha256": sys.argv[3]}, indent=2) + "\n")
 PY
 printf '%s\n' 'demo-smoke: PASS'

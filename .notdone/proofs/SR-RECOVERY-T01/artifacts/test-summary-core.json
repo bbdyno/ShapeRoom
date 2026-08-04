@@ -1,0 +1,46 @@
+{
+  "devicesAndConfigurations" : [
+    {
+      "device" : {
+        "architecture" : "arm64",
+        "deviceId" : "FD0EABE9-87FC-4CC4-AD62-04D92599F86F",
+        "deviceName" : "iPhone 17 Pro",
+        "modelName" : "iPhone 17 Pro",
+        "osBuildNumber" : "23C54",
+        "osVersion" : "26.2",
+        "platform" : "iOS Simulator"
+      },
+      "expectedFailures" : 0,
+      "failedTests" : 0,
+      "passedTests" : 99,
+      "skippedTests" : 0,
+      "testPlanConfiguration" : {
+        "configurationId" : "1",
+        "configurationName" : "Test Scheme Action"
+      }
+    }
+  ],
+  "environmentDescription" : "ShapeRoom · Built with macOS 26.5.2",
+  "expectedFailures" : 0,
+  "failedTests" : 0,
+  "finishTime" : 1785805686.828,
+  "passedTests" : 99,
+  "result" : "Passed",
+  "skippedTests" : 0,
+  "startTime" : 1785805666.655,
+  "statistics" : [
+
+  ],
+  "testFailures" : [
+
+  ],
+  "title" : "Test - ShapeRoom",
+  "topInsights" : [
+    {
+      "category" : "Longest Test Runs",
+      "impact" : "72% of duration",
+      "text" : "1 longest test run with outlier durations exceeding 0.09s (three standard deviations)"
+    }
+  ],
+  "totalTestCount" : 99
+}

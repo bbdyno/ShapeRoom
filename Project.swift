@@ -7,19 +7,24 @@ let modules: [(name: String, dependencies: [TargetDependency])] = [
     ("AppCore", [.target(name: "Domain"), .target(name: "PrivacyKit")]),
     ("ShapeIntelligence", [.target(name: "Domain"), .target(name: "PrivacyKit")]),
     ("RouteCore", [.target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "ShapeIntelligence")]),
-    ("WorkoutTracking", [.target(name: "Domain"), .target(name: "PrivacyKit")]),
+    ("WorkoutImportKit", [.target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "RouteCore")]),
+    ("CompletionMatchingKit", [.target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "RouteCore")]),
+    ("RouteGuidanceKit", [.target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "RouteCore")]),
+    ("WorkoutFileImportKit", [.target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "RouteCore")]),
+    ("PublishedResultKit", [.target(name: "Domain"), .target(name: "PrivacyKit")]),
     ("ShareKit", [.target(name: "Domain"), .target(name: "PrivacyKit")]),
     ("RoomData", [.target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "ShareKit")]),
-    ("CloudData", [.target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "ShareKit"), .target(name: "RoomData")]),
+    ("CloudData", [.target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "ShareKit"), .target(name: "RoomData"), .target(name: "PublishedResultKit")]),
     ("PurchaseKit", [.target(name: "Domain")]),
     ("AfterpaceBridge", [.target(name: "Domain"), .target(name: "PrivacyKit")]),
-    ("FeatureOnboarding", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "PrivacyKit")]),
+    ("MemberData", []),
+    ("FeatureAccount", [.target(name: "MemberData"), .target(name: "DesignSystem")]),
     ("FeatureCreate", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "ShapeIntelligence"), .target(name: "RouteCore"), .target(name: "PurchaseKit"), .target(name: "ShareKit")]),
-    ("FeatureRun", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RouteCore"), .target(name: "WorkoutTracking"), .target(name: "PrivacyKit"), .target(name: "ShareKit")]),
-    ("FeatureRooms", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RoomData"), .target(name: "PurchaseKit"), .target(name: "ShareKit")]),
-    ("FeatureResult", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RoomData"), .target(name: "PurchaseKit"), .target(name: "ShareKit"), .target(name: "AfterpaceBridge")]),
+    ("FeatureRun", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RouteCore"), .target(name: "WorkoutImportKit"), .target(name: "CompletionMatchingKit"), .target(name: "RouteGuidanceKit"), .target(name: "WorkoutFileImportKit"), .target(name: "PublishedResultKit"), .target(name: "PrivacyKit"), .target(name: "ShareKit"), .target(name: "RoomData")]),
+    ("FeatureRooms", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RoomData"), .target(name: "PublishedResultKit"), .target(name: "PurchaseKit"), .target(name: "ShareKit")]),
+    ("FeatureResult", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RoomData"), .target(name: "CompletionMatchingKit"), .target(name: "PublishedResultKit"), .target(name: "PurchaseKit"), .target(name: "ShareKit"), .target(name: "AfterpaceBridge")]),
     ("FeaturePaywall", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "PurchaseKit")]),
-    ("FeatureProfile", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "PurchaseKit"), .target(name: "AfterpaceBridge")])
+    ("FeatureProfile", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "PurchaseKit"), .target(name: "AfterpaceBridge"), .target(name: "MemberData"), .target(name: "FeatureAccount")])
 ]
 
 let moduleTargets = modules.flatMap { module in
@@ -42,7 +47,7 @@ let moduleTargets = modules.flatMap { module in
             deploymentTargets: .iOS("18.0"),
             infoPlist: .default,
             sources: ["Modules/\(module.name)/Tests/**"],
-            dependencies: [.target(name: module.name)]
+            dependencies: [.target(name: module.name)] + module.dependencies
         )
     ]
 }
@@ -56,20 +61,34 @@ let appTarget = Target.target(
     infoPlist: .extendingDefault(with: [
         "CFBundleShortVersionString": "$(MARKETING_VERSION)",
         "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
-        "UILaunchScreen": [:]
+        "UILaunchScreen": [:],
+        "NSLocationWhenInUseUsageDescription": "ShapeRoom uses your location to build and follow runnable courses near you.",
+        "NSPhotoLibraryUsageDescription": "ShapeRoom uses a selected image to recognize a shape for course creation.",
+        "NSHealthShareUsageDescription": "ShapeRoom can read workout data you choose to connect to a run.",
+        "CKSharingSupported": true,
+        "UIBackgroundModes": ["remote-notification"],
+        "CFBundleURLTypes": [[
+            "CFBundleTypeRole": "Editor",
+            "CFBundleURLName": "io.shaperoom.app.route",
+            "CFBundleURLSchemes": ["shaperoom"]
+        ]]
     ]),
     sources: ["App/**"],
-    resources: ["Config/PrivacyInfo.xcprivacy"],
+    resources: ["Config/PrivacyInfo.xcprivacy", "App/Resources/**"],
     dependencies: [
-        .target(name: "FeatureOnboarding"), .target(name: "FeatureCreate"),
+        .target(name: "FeatureCreate"),
         .target(name: "FeatureRun"), .target(name: "FeatureRooms"),
         .target(name: "FeatureResult"), .target(name: "FeaturePaywall"),
-        .target(name: "FeatureProfile"), .target(name: "CloudData")
+        .target(name: "FeatureProfile"), .target(name: "CloudData"),
+        .target(name: "RoomData"), .target(name: "PublishedResultKit"),
+        .target(name: "Domain"), .target(name: "DesignSystem"),
+        .target(name: "MemberData"), .target(name: "FeatureAccount")
     ],
     settings: .settings(
         base: [
             "MARKETING_VERSION": "0.1.0",
-            "CURRENT_PROJECT_VERSION": "1"
+            "CURRENT_PROJECT_VERSION": "1",
+            "CODE_SIGN_ENTITLEMENTS": "Config/Entitlements/ShapeRoom.entitlements"
         ],
         configurations: [
             .debug(name: "Debug", xcconfig: .relativeToRoot("Config/Debug.xcconfig")),
@@ -92,7 +111,10 @@ let automationTargets = [
             .target(name: "ShapeRoom"), .target(name: "Domain"),
             .target(name: "RouteCore"), .target(name: "PrivacyKit"),
             .target(name: "ShareKit"), .target(name: "RoomData"),
-            .target(name: "CloudData")
+            .target(name: "CloudData"), .target(name: "PurchaseKit"),
+            .target(name: "WorkoutImportKit"), .target(name: "CompletionMatchingKit"),
+            .target(name: "RouteGuidanceKit"), .target(name: "WorkoutFileImportKit"),
+            .target(name: "PublishedResultKit")
         ]
     ),
     Target.target(

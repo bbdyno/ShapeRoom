@@ -3,6 +3,8 @@
   "task_id": "SR-PRODUCT-T01",
   "parent_goal_id": "SR-MVP-002",
   "status": "PASS",
+  "reconciled_by": "SR-RECOVERY-T01",
+  "reconciled_at": "2026-08-04T01:10:33Z",
   "dependencies": ["SR-G0-T01"],
   "command": "test -f Documentation/Product/PRD.v0.1.md -a -f Documentation/Research/CompetitiveLandscape.v0.1.md",
   "verification_commands": [

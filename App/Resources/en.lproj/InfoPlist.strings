@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "ShapeRoom uses your location only after you choose it, to build a nearby course or provide Guide Only cues without recording a workout.";
+"NSPhotoLibraryUsageDescription" = "ShapeRoom lets you choose a photo only when you ask to use one as shape inspiration.";
+"NSHealthShareUsageDescription" = "ShapeRoom can read workout information only when you explicitly connect Health.";

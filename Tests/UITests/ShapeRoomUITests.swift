@@ -1,31 +1,124 @@
 import XCTest
 
 final class ShapeRoomUITests: XCTestCase {
-    func testDemoCreatesCandidateRunsAndShowsPrivacySafeResult() {
+    func testSignedOutLaunchShowsAccountGateWithoutLocationPromptOrMainApp() {
+        continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-SRDemoFixture", "heart", "-SRDisableExternalServices", "YES"]
+        app.launchArguments = ["-SRResetMemberState", "-SRDisableExternalServices", "YES"]
         app.launch()
-        if app.buttons["onboarding.next"].waitForExistence(timeout: 2) {
-            attachScreenshot(named: "onboarding-welcome", from: app)
-            for _ in 0..<3 {
-                XCTAssertTrue(app.buttons["onboarding.next"].waitForExistence(timeout: 5))
-                app.buttons["onboarding.next"].tap()
-            }
-            XCTAssertTrue(app.buttons["demo.finish"].waitForExistence(timeout: 5))
-            app.buttons["demo.finish"].tap()
-            for _ in 0..<2 {
-                XCTAssertTrue(app.buttons["onboarding.next"].waitForExistence(timeout: 5))
-                app.buttons["onboarding.next"].tap()
-            }
+
+        XCTAssertTrue(app.descendants(matching: .any)["account.gate"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["account.apple.signin"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["tab.create"].exists, "Signed-out members must not enter the social app.")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "Location permission must not be requested on launch.")
+        attachScreenshot(named: "account-gate", from: app)
+    }
+
+    func testOfflineDemoTraversesCreateCandidateRouteRunAndResult() {
+        continueAfterFailure = false
+        let app = launchDemoApp()
+
+        XCTAssertTrue(app.descendants(matching: .any)["tab.create"].waitForExistence(timeout: 8), "Demo account must land on map-first Create.")
+        XCTAssertTrue(app.descendants(matching: .any)["create.map"].waitForExistence(timeout: 8), "Create must render a map surface.")
+        XCTAssertTrue(app.descendants(matching: .any)["create.location-source"].exists, "Create must expose Current, Search, Center and Pin sources.")
+        attachScreenshot(named: "create-map", from: app)
+        tapAccessibleElement("create.offline-demo", in: app)
+        tapButton("demo.choose", in: app)
+        tapAccessibleElement("demo.candidate", in: app)
+        tapButton("demo.start", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["run.tracking-method"].waitForExistence(timeout: 8), "Starting Demo must present custom tracking-method cards.")
+        tapAccessibleElement("run.method.guideOnly", in: app)
+        tapButton("run.method.continue", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["run.guide.map"].waitForExistence(timeout: 8), "Guide Only must render the route on Apple MapKit.")
+        XCTAssertTrue(app.staticTexts["demo.event"].waitForExistence(timeout: 8), "Guide Only must enter the active guidance state.")
+        tapButton("demo.finish", in: app)
+        let confirmation = app.buttons["run.sanitized-confirmation"].firstMatch
+        scrollToElement(confirmation, in: app)
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8), "Completion review must require an explicit normalized-share confirmation.")
+        confirmation.tap()
+        waitForEnabled(app.buttons["run.room-submit"], named: "run.room-submit")
+        tapButton("run.room-submit", in: app)
+        tapButton("run.reveal-result", in: app)
+
+        XCTAssertTrue(app.staticTexts["result.title"].waitForExistence(timeout: 8), "Finishing Demo must present its result.")
+        XCTAssertTrue(app.descendants(matching: .any)["privacy.preview"].exists, "Result must expose its normalized-share privacy state.")
+        attachResultScreenshot(from: app)
+    }
+
+    func testSeededRoomsExposeMissionCanvasLogsAndRoomActions() {
+        continueAfterFailure = false
+        let app = launchDemoApp()
+        tapButton("tab.dock.rooms", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["tab.rooms"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["room.create"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["room.join"].exists)
+        scrollToIdentifier("room.mission", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["room.mission"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["room.canvas-recap"].firstMatch.exists)
+        scrollToIdentifier("room.log", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["room.log"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["room.reaction"].firstMatch.exists)
+        attachScreenshot(named: "rooms-social-canvas", from: app)
+    }
+
+    func testProPolicyUsesCustomFullScreenPlanAndStoreKitOffers() {
+        continueAfterFailure = false
+        let app = launchDemoApp()
+        tapButton("tab.dock.profile", in: app)
+        tapButton("pricing.open", in: app, timeout: 8)
+        XCTAssertTrue(app.buttons["paywall.dismiss"].waitForExistence(timeout: 8))
+        attachScreenshot(named: "paywall-hero", from: app)
+        scrollToIdentifier("pricing.plan", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["pricing.plan"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["pricing.purchase"].exists)
+        XCTAssertTrue(app.buttons["pricing.restore"].exists)
+        app.swipeUp()
+        app.swipeUp()
+        attachScreenshot(named: "paywall-plans", from: app)
+    }
+
+    private func launchDemoApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-SRResetMemberState", "-SRDemoAccount", "-SRDemoFixture", "heart", "-SRDisableExternalServices", "YES"]
+        app.launch()
+        tapButton("account.demo.signin", in: app, timeout: 8)
+        XCTAssertTrue(app.buttons["tab.dock.create"].waitForExistence(timeout: 8))
+        return app
+    }
+
+    private func tapButton(_ identifier: String, in app: XCUIApplication, timeout: TimeInterval = 5) {
+        let target = app.buttons[identifier].firstMatch
+        scrollToElement(target, in: app)
+        XCTAssertTrue(target.waitForExistence(timeout: timeout), "Expected \(identifier) in the deterministic Demo flow.")
+        XCTAssertTrue(target.isHittable, "Expected \(identifier) to be visible and hittable.")
+        target.tap()
+    }
+
+    private func tapAccessibleElement(_ identifier: String, in app: XCUIApplication, timeout: TimeInterval = 5) {
+        let target = app.descendants(matching: .any)[identifier].firstMatch
+        scrollToElement(target, in: app)
+        XCTAssertTrue(target.waitForExistence(timeout: timeout), "Expected \(identifier) in the deterministic Demo flow.")
+        XCTAssertTrue(target.isHittable, "Expected \(identifier) to be visible and hittable.")
+        target.tap()
+    }
+
+    private func scrollToIdentifier(_ identifier: String, in app: XCUIApplication) {
+        scrollToElement(app.descendants(matching: .any)[identifier].firstMatch, in: app)
+    }
+
+    private func scrollToElement(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<10 {
+            if element.exists && element.isHittable { return }
+            app.swipeUp()
         }
-        XCTAssertTrue(app.staticTexts["tab.create"].waitForExistence(timeout: 5))
-        attachScreenshot(named: "create-home", from: app)
-        app.buttons["demo.choose"].tap()
-        app.buttons["demo.candidate"].tap()
-        app.buttons["demo.start"].tap()
-        app.buttons["demo.finish"].tap()
-        XCTAssertTrue(app.staticTexts["result.title"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["privacy.preview"].exists)
+    }
+
+    private func waitForEnabled(_ element: XCUIElement, named name: String, timeout: TimeInterval = 5) {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: timeout), .completed, "Expected \(name) to become enabled.")
+    }
+
+    private func attachResultScreenshot(from app: XCUIApplication) {
         attachScreenshot(named: "demo-result", from: app)
     }
 

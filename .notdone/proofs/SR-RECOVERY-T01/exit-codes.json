@@ -1,0 +1,15 @@
+{
+  "verified_at": "2026-08-04T01:10:33Z",
+  "commands": {
+    "scripts/verification/scan_contracts.sh": 0,
+    "scripts/verification/run_tuist.sh generate --no-open": 0,
+    "xcodebuild build-for-testing": 0,
+    "xcodebuild core test-without-building": 0,
+    "xcodebuild demo UI test-without-building": 0,
+    "xcodebuild rooms UI test-without-building": 0,
+    "scripts/verification/run_demo_smoke.sh": 0,
+    "scripts/verification/verify_local_mvp.sh": 0,
+    "Harness/tests/test_g0_bootstrap.sh": 0,
+    "git diff --check": 0
+  }
+}

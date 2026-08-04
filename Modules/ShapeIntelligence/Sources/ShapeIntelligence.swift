@@ -1,16 +1,71 @@
+import CoreGraphics
+import CoreML
 import Foundation
+import Vision
 import Domain
 
-public enum ShapeIntelligenceError: Error, Equatable, Sendable { case invalidInitial, unsupportedTemplate, invalidSketch, unavailable }
-public struct TemplateShapeRequest: Sendable { public let template: ShapeTemplate; public let initial: Character?; public init(template: ShapeTemplate, initial: Character? = nil) { self.template = template; self.initial = initial } }
-public struct RawCanvasPoint: Sendable { public let x: Double; public let y: Double; public init(x: Double, y: Double) { self.x = x; self.y = y } }
-public struct SketchStrokeInput: Sendable { public let points: [RawCanvasPoint]; public init(points: [RawCanvasPoint]) { self.points = points } }
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+public enum ShapeIntelligenceError: Error, Equatable, Sendable {
+    case invalidInitial, unsupportedTemplate, invalidSketch, unavailable, modelUnavailable
+}
+
+public struct TemplateShapeRequest: Sendable {
+    public let template: ShapeTemplate
+    public let initial: Character?
+    public init(template: ShapeTemplate, initial: Character? = nil) { self.template = template; self.initial = initial }
+}
+
+public struct RawCanvasPoint: Sendable {
+    public let x: Double
+    public let y: Double
+    public init(x: Double, y: Double) { self.x = x; self.y = y }
+}
+
+public struct SketchStrokeInput: Sendable {
+    public let points: [RawCanvasPoint]
+    public init(points: [RawCanvasPoint]) { self.points = points }
+}
+
 public enum SketchNormalizationStep: String, Codable, Sendable { case translate, scalePreservingAspect, resample, simplify }
-public struct SketchNormalizationResult: Sendable { public let normalizedPath: NormalizedPath; public let sourcePointCount: Int; public let outputPointCount: Int; public let appliedSteps: [SketchNormalizationStep] }
-public struct ShapeTransform: Codable, Equatable, Hashable, Sendable { public let rotationRadians: Double; public let mirrorHorizontally: Bool; public init(rotationRadians: Double = 0, mirrorHorizontally: Bool = false) throws { guard rotationRadians.isFinite else { throw ShapeIntelligenceError.invalidSketch }; self.rotationRadians = rotationRadians; self.mirrorHorizontally = mirrorHorizontally } }
+
+public struct SketchNormalizationResult: Sendable {
+    public let normalizedPath: NormalizedPath
+    public let sourcePointCount: Int
+    public let outputPointCount: Int
+    public let appliedSteps: [SketchNormalizationStep]
+}
+
+public struct ShapeTransform: Codable, Equatable, Hashable, Sendable {
+    public let rotationRadians: Double
+    public let mirrorHorizontally: Bool
+    public init(rotationRadians: Double = 0, mirrorHorizontally: Bool = false) throws {
+        guard rotationRadians.isFinite else { throw ShapeIntelligenceError.invalidSketch }
+        self.rotationRadians = rotationRadians; self.mirrorHorizontally = mirrorHorizontally
+    }
+}
+
 public enum NormalizedShapeAnchorKind: String, Codable, Sendable { case start, end, corner }
-public struct NormalizedShapeAnchor: Codable, Equatable, Hashable, Sendable { public let kind: NormalizedShapeAnchorKind; public let point: NormalizedPoint; public init(kind: NormalizedShapeAnchorKind, point: NormalizedPoint) { self.kind = kind; self.point = point } }
-public struct ShapeIntent: Codable, Equatable, Sendable { public let suggestedTemplate: ShapeTemplate?; public let confidence: Double; public init(suggestedTemplate: ShapeTemplate?, confidence: Double) throws { guard confidence.isFinite, (0...1).contains(confidence) else { throw ShapeIntelligenceError.invalidSketch }; self.suggestedTemplate = suggestedTemplate; self.confidence = confidence } }
+
+public struct NormalizedShapeAnchor: Codable, Equatable, Hashable, Sendable {
+    public let kind: NormalizedShapeAnchorKind
+    public let point: Domain.NormalizedPoint
+    public init(kind: NormalizedShapeAnchorKind, point: Domain.NormalizedPoint) { self.kind = kind; self.point = point }
+}
+
+/// Intent is deliberately a template suggestion, never coordinates or an executable route.
+public struct ShapeIntent: Codable, Equatable, Sendable {
+    public let suggestedTemplate: ShapeTemplate?
+    public let confidence: Double
+    public init(suggestedTemplate: ShapeTemplate?, confidence: Double) throws {
+        guard confidence.isFinite, (0...1).contains(confidence) else { throw ShapeIntelligenceError.invalidSketch }
+        self.suggestedTemplate = suggestedTemplate; self.confidence = confidence
+    }
+}
+
+public enum ShapeIntentProviderKind: String, Codable, Equatable, Sendable { case deterministic, coreMLVision, foundationModels, mlKit }
 
 public protocol ShapeTemplateProviding: Sendable { func makeShape(_ request: TemplateShapeRequest) throws -> ShapeSpec }
 public protocol SketchNormalizing: Sendable { func normalize(_ strokes: [SketchStrokeInput]) throws -> SketchNormalizationResult }
@@ -19,16 +74,26 @@ public protocol ShapeIntentInterpreting: Sendable { func interpretLocally(text: 
 
 public struct DefaultShapeTemplateProvider: ShapeTemplateProviding {
     public init() {}
+
     public func makeShape(_ request: TemplateShapeRequest) throws -> ShapeSpec {
         guard request.template != .customSketch else { throw ShapeIntelligenceError.unsupportedTemplate }
-        if request.template == .initial { guard let initial = request.initial, String(initial).unicodeScalars.allSatisfy({ (65...90).contains(Int($0.value)) }) else { throw ShapeIntelligenceError.invalidInitial } }
-        let values = DefaultShapeTemplateProvider.points(for: request.template)
-        let points = try values.map { try NormalizedPoint(x: $0.0, y: $0.1) }
-        let key = request.template.rawValue
-        let stroke = try NormalizedStroke(id: stableUUID(key), points: points)
-        return try ShapeSpec(id: ShapeID(rawValue: stableUUID("shape-\(key)")), template: request.template, origin: .template, normalizedPath: NormalizedPath(strokes: [stroke]))
+        let initial = try validatedInitial(request)
+        let points = try (initial.map(glyphPoints) ?? templatePoints(for: request.template)).map { try NormalizedPoint(x: $0.0, y: $0.1) }
+        let identifier = request.template == .initial ? "initial-\(initial!)" : request.template.rawValue
+        let stroke = try NormalizedStroke(id: stableUUID("stroke-\(identifier)"), points: points)
+        return try ShapeSpec(id: ShapeID(rawValue: stableUUID("shape-\(identifier)")), template: request.template, origin: .template, normalizedPath: NormalizedPath(strokes: [stroke]))
     }
-    private static func points(for template: ShapeTemplate) -> [(Double, Double)] {
+
+    private func validatedInitial(_ request: TemplateShapeRequest) throws -> Character? {
+        guard request.template == .initial else { return nil }
+        guard let initial = request.initial, String(initial).unicodeScalars.count == 1,
+              let scalar = String(initial).unicodeScalars.first, (65...90).contains(scalar.value) else {
+            throw ShapeIntelligenceError.invalidInitial
+        }
+        return initial
+    }
+
+    private func templatePoints(for template: ShapeTemplate) -> [(Double, Double)] {
         switch template {
         case .heart: return [(0.50,0.88),(0.10,0.44),(0.22,0.16),(0.50,0.28),(0.78,0.16),(0.90,0.44),(0.50,0.88)]
         case .star: return [(0.50,0.06),(0.61,0.36),(0.94,0.36),(0.67,0.56),(0.78,0.90),(0.50,0.70),(0.22,0.90),(0.33,0.56),(0.06,0.36),(0.39,0.36),(0.50,0.06)]
@@ -37,32 +102,72 @@ public struct DefaultShapeTemplateProvider: ShapeTemplateProviding {
         case .lightning: return [(0.60,0.06),(0.18,0.55),(0.48,0.55),(0.38,0.94),(0.84,0.40),(0.56,0.40),(0.60,0.06)]
         case .crown: return [(0.10,0.82),(0.10,0.26),(0.33,0.58),(0.50,0.12),(0.67,0.58),(0.90,0.26),(0.90,0.82),(0.10,0.82)]
         case .fish: return [(0.10,0.50),(0.30,0.25),(0.67,0.25),(0.88,0.08),(0.82,0.50),(0.88,0.92),(0.67,0.75),(0.30,0.75),(0.10,0.50)]
-        case .initial: return [(0.72,0.16),(0.28,0.16),(0.28,0.50),(0.72,0.50),(0.72,0.84),(0.28,0.84)]
-        case .customSketch: return []
+        case .initial, .customSketch: return []
         }
+    }
+
+    /// A private, deterministic monogram trace. The input character is not retained in `ShapeSpec`.
+    private func glyphPoints(for initial: Character) -> [(Double, Double)] {
+        let code = Double(String(initial).unicodeScalars.first!.value - 65)
+        let inset = 0.16 + (code.truncatingRemainder(dividingBy: 3) * 0.035)
+        let peak = 0.10 + (floor(code / 3).truncatingRemainder(dividingBy: 3) * 0.025)
+        return [(inset,0.90),(0.50,peak),(1-inset,0.90),(0.70,0.58),(0.30,0.58),(inset,0.90)]
     }
 }
 
 public struct DefaultSketchNormalizer: SketchNormalizing {
     public init() {}
+
     public func normalize(_ strokes: [SketchStrokeInput]) throws -> SketchNormalizationResult {
-        guard (1...16).contains(strokes.count), strokes.allSatisfy({ $0.points.count >= 2 }), strokes.flatMap(\.points).allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { throw ShapeIntelligenceError.invalidSketch }
-        let all = strokes.flatMap(\.points); let minX = all.map(\.x).min()!; let maxX = all.map(\.x).max()!; let minY = all.map(\.y).min()!; let maxY = all.map(\.y).max()!; let extent = max(maxX - minX, maxY - minY)
+        guard (1...16).contains(strokes.count), strokes.allSatisfy({ $0.points.count >= 2 }),
+              strokes.flatMap(\.points).allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { throw ShapeIntelligenceError.invalidSketch }
+        let allPoints = strokes.flatMap(\.points)
+        guard let minX = allPoints.map(\.x).min(), let maxX = allPoints.map(\.x).max(),
+              let minY = allPoints.map(\.y).min(), let maxY = allPoints.map(\.y).max() else { throw ShapeIntelligenceError.invalidSketch }
+        let extent = max(maxX - minX, maxY - minY)
         guard extent > 0 else { throw ShapeIntelligenceError.invalidSketch }
-        let paths = try strokes.enumerated().map { index, stroke in
-            let sampled = resample(stroke.points, count: min(128, max(2, stroke.points.count)))
-            let normalized = try sampled.map { point -> NormalizedPoint in
-                let x = 0.04 + 0.92 * (point.x - minX) / extent; let y = 0.04 + 0.92 * (point.y - minY) / extent
-                return try NormalizedPoint(x: x, y: y)
-            }
-            return try NormalizedStroke(id: stableUUID("sketch-\(index)"), points: normalized)
+
+        let normalized = try strokes.enumerated().map { index, stroke -> NormalizedStroke in
+            let scaled = stroke.points.map { RawCanvasPoint(x: 0.04 + 0.92 * ($0.x - minX) / extent, y: 0.04 + 0.92 * ($0.y - minY) / extent) }
+            let resampled = resampleByArcLength(scaled, count: min(128, max(2, scaled.count)))
+            let simplified = ramerDouglasPeucker(resampled, tolerance: 0.0075)
+            return try NormalizedStroke(id: stableUUID("sketch-\(index)"), points: simplified.map { try NormalizedPoint(x: $0.x, y: $0.y) })
         }
-        let path = try NormalizedPath(strokes: paths)
-        return SketchNormalizationResult(normalizedPath: path, sourcePointCount: all.count, outputPointCount: paths.reduce(0) { $0 + $1.points.count }, appliedSteps: [.translate, .scalePreservingAspect, .resample, .simplify])
+        let path = try NormalizedPath(strokes: normalized)
+        return SketchNormalizationResult(normalizedPath: path, sourcePointCount: allPoints.count, outputPointCount: normalized.reduce(0) { $0 + $1.points.count }, appliedSteps: [.translate, .scalePreservingAspect, .resample, .simplify])
     }
-    private func resample(_ points: [RawCanvasPoint], count: Int) -> [RawCanvasPoint] {
-        guard points.count > count else { return points }
-        return (0..<count).map { points[Int(Double($0) * Double(points.count - 1) / Double(count - 1))] }
+
+    private func resampleByArcLength(_ points: [RawCanvasPoint], count: Int) -> [RawCanvasPoint] {
+        guard points.count > 2, count < points.count else { return points }
+        let segmentLengths = zip(points, points.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+        let total = segmentLengths.reduce(0, +)
+        guard total > 0 else { return [points.first!, points.last!] }
+        return (0..<count).map { sampleIndex in
+            let target = total * Double(sampleIndex) / Double(count - 1)
+            var accumulated = 0.0
+            for (index, length) in segmentLengths.enumerated() {
+                if accumulated + length >= target || index == segmentLengths.indices.last {
+                    let ratio = length > 0 ? (target - accumulated) / length : 0
+                    return RawCanvasPoint(x: points[index].x + (points[index + 1].x - points[index].x) * ratio, y: points[index].y + (points[index + 1].y - points[index].y) * ratio)
+                }
+                accumulated += length
+            }
+            return points.last!
+        }
+    }
+
+    private func ramerDouglasPeucker(_ points: [RawCanvasPoint], tolerance: Double) -> [RawCanvasPoint] {
+        guard points.count > 2 else { return points }
+        let first = points[0], last = points[points.count - 1]
+        let baseline = hypot(last.x - first.x, last.y - first.y)
+        let farthest = points.dropFirst().dropLast().enumerated().map { offset, point -> (Int, Double) in
+            let distance: Double
+            if baseline == 0 { distance = hypot(point.x - first.x, point.y - first.y) }
+            else { distance = abs((last.y - first.y) * point.x - (last.x - first.x) * point.y + last.x * first.y - last.y * first.x) / baseline }
+            return (offset + 1, distance)
+        }.max { $0.1 < $1.1 }
+        guard let farthest, farthest.1 > tolerance else { return [first, last] }
+        return Array(ramerDouglasPeucker(Array(points[...farthest.0]), tolerance: tolerance).dropLast()) + ramerDouglasPeucker(Array(points[farthest.0...]), tolerance: tolerance)
     }
 }
 
@@ -70,13 +175,126 @@ public struct DefaultShapeAnchorGenerator: ShapeAnchorGenerating {
     public init() {}
     public func anchors(for path: NormalizedPath) throws -> [NormalizedShapeAnchor] {
         guard let first = path.strokes.first?.points.first, let last = path.strokes.last?.points.last else { throw ShapeIntelligenceError.invalidSketch }
-        var result = [NormalizedShapeAnchor(kind: .start, point: first), NormalizedShapeAnchor(kind: .end, point: last)]
-        for stroke in path.strokes { for point in stroke.points.dropFirst().dropLast().prefix(10 - max(0, result.count - 2)) { result.append(NormalizedShapeAnchor(kind: .corner, point: point)) } }
-        return result
+        var candidates: [CurvatureCandidate] = []
+        for (strokeIndex, stroke) in path.strokes.enumerated() {
+            for pointIndex in stroke.points.indices.dropFirst().dropLast() {
+                let previous = stroke.points[pointIndex - 1], current = stroke.points[pointIndex], next = stroke.points[pointIndex + 1]
+                let a = atan2(previous.y - current.y, previous.x - current.x)
+                let b = atan2(next.y - current.y, next.x - current.x)
+                let difference = abs(atan2(sin(b - a), cos(b - a)))
+                candidates.append(CurvatureCandidate(strokeIndex: strokeIndex, pointIndex: pointIndex, point: current, curvature: difference))
+            }
+        }
+        candidates.sort { lhs, rhs in
+            lhs.curvature == rhs.curvature ? (lhs.strokeIndex == rhs.strokeIndex ? lhs.pointIndex < rhs.pointIndex : lhs.strokeIndex < rhs.strokeIndex) : lhs.curvature > rhs.curvature
+        }
+        return [NormalizedShapeAnchor(kind: .start, point: first), NormalizedShapeAnchor(kind: .end, point: last)]
+            + candidates.prefix(10).map { NormalizedShapeAnchor(kind: .corner, point: $0.point) }
     }
 }
 
-public struct DefaultShapeTransformer: Sendable { public init() {} ; public func apply(_ transform: ShapeTransform, to path: NormalizedPath) throws -> NormalizedPath { let c = cos(transform.rotationRadians), s = sin(transform.rotationRadians); return try NormalizedPath(strokes: path.strokes.map { stroke in try NormalizedStroke(id: stroke.id, points: stroke.points.map { p in let dx = p.x - 0.5; let dy = p.y - 0.5; let x = (transform.mirrorHorizontally ? -1.0 : 1.0) * (dx * c - dy * s) + 0.5; let y = dx * s + dy * c + 0.5; return try NormalizedPoint(x: x, y: y) }) }) } }
-public struct UnavailableShapeIntentInterpreter: ShapeIntentInterpreting { public init() {} ; public func interpretLocally(text: String) async throws -> ShapeIntent { throw ShapeIntelligenceError.unavailable } }
+private struct CurvatureCandidate {
+    let strokeIndex: Int
+    let pointIndex: Int
+    let point: Domain.NormalizedPoint
+    let curvature: Double
+}
 
-private func stableUUID(_ text: String) -> UUID { var h: UInt64 = 1469598103934665603; for byte in text.utf8 { h ^= UInt64(byte); h &*= 1099511628211 }; let h2 = h ^ 0x9e3779b97f4a7c15; func byte(_ value: UInt64) -> UInt8 { UInt8(truncatingIfNeeded: value) }; return UUID(uuid: (byte(h >> 56),byte(h >> 48),byte(h >> 40),byte(h >> 32),byte(h >> 24),byte(h >> 16),0x50,byte(h),byte(h2 >> 56),byte(h2 >> 48),byte(h2 >> 40),byte(h2 >> 32),byte(h2 >> 24),byte(h2 >> 16),byte(h2 >> 8),byte(h2))) }
+public struct DefaultShapeTransformer: Sendable {
+    public init() {}
+    public func apply(_ transform: ShapeTransform, to path: NormalizedPath) throws -> NormalizedPath {
+        let cosine = cos(transform.rotationRadians), sine = sin(transform.rotationRadians)
+        return try NormalizedPath(strokes: path.strokes.map { stroke in
+            try NormalizedStroke(id: stroke.id, points: stroke.points.map { point in
+                let dx = transform.mirrorHorizontally ? 0.5 - point.x : point.x - 0.5
+                let dy = point.y - 0.5
+                return try NormalizedPoint(x: dx * cosine - dy * sine + 0.5, y: dx * sine + dy * cosine + 0.5)
+            })
+        })
+    }
+}
+
+/// The deterministic default for all local intent input. It deliberately produces a template
+/// suggestion only and has no latitude/longitude parsing path.
+public struct DeterministicShapeIntentInterpreter: ShapeIntentInterpreting {
+    public init() {}
+    public func interpretLocally(text: String) async throws -> ShapeIntent { try intent(from: text) }
+    fileprivate func intent(from text: String) throws -> ShapeIntent {
+        let normalized = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        let templates: [(ShapeTemplate, [String])] = [(.heart, ["heart", "love"]), (.star, ["star"]), (.dog, ["dog"]), (.cat, ["cat"]), (.lightning, ["lightning", "bolt"]), (.crown, ["crown"]), (.fish, ["fish"])]
+        if let match = templates.first(where: { template in template.1.contains(where: normalized.localizedCaseInsensitiveContains) }) {
+            return try ShapeIntent(suggestedTemplate: match.0, confidence: 1)
+        }
+        return try ShapeIntent(suggestedTemplate: nil, confidence: 0)
+    }
+}
+
+/// Vision adapter for an optional bundled Core ML model. It has a deterministic text fallback
+/// when no model asset is installed, so model absence never becomes a coordinate generator.
+public struct CoreMLVisionShapeIntentInterpreter: ShapeIntentInterpreting, Sendable {
+    public let modelURL: URL?
+    private let fallback = DeterministicShapeIntentInterpreter()
+
+    public init(modelURL: URL? = nil) { self.modelURL = modelURL }
+    public func interpretLocally(text: String) async throws -> ShapeIntent { try fallback.intent(from: text) }
+
+    public func loadBundledModel() throws -> MLModel {
+        guard let modelURL else { throw ShapeIntelligenceError.modelUnavailable }
+        return try MLModel(contentsOf: modelURL, configuration: MLModelConfiguration())
+    }
+
+    public func classify(image: CGImage) throws -> ShapeIntent {
+        let request = VNClassifyImageRequest()
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        guard let result = request.results?.first else { return try ShapeIntent(suggestedTemplate: nil, confidence: 0) }
+        return try fallback.intent(from: result.identifier).withConfidence(Double(result.confidence))
+    }
+}
+
+#if canImport(FoundationModels)
+/// Uses Apple's on-device system model only on supported OS versions and converts its output
+/// back through the deterministic allow-list before returning it.
+@available(iOS 26.0, *)
+public struct FoundationModelsShapeIntentInterpreter: ShapeIntentInterpreting {
+    public init() {}
+    public func interpretLocally(text: String) async throws -> ShapeIntent {
+        guard SystemLanguageModel.default.isAvailable else { throw ShapeIntelligenceError.modelUnavailable }
+        let session = LanguageModelSession(instructions: "Return only one of heart, star, dog, cat, lightning, crown, fish, or unknown. Never return coordinates.")
+        let response = try await session.respond(to: text, options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 4))
+        return try DeterministicShapeIntentInterpreter().intent(from: response.content)
+    }
+}
+#endif
+
+/// Optional ML Kit boundary. No ML Kit dependency is added by this module; a host that links one
+/// can replace this interpreter with its concrete adapter without changing the public contract.
+public struct MLKitShapeIntentInterpreter: ShapeIntentInterpreting {
+    public static let isDependencyLinked: Bool = {
+        #if canImport(MLKitVision)
+        true
+        #else
+        false
+        #endif
+    }()
+    public init() {}
+    public func interpretLocally(text: String) async throws -> ShapeIntent { throw ShapeIntelligenceError.modelUnavailable }
+}
+
+public struct UnavailableShapeIntentInterpreter: ShapeIntentInterpreting {
+    public init() {}
+    public func interpretLocally(text: String) async throws -> ShapeIntent { throw ShapeIntelligenceError.unavailable }
+}
+
+private extension ShapeIntent {
+    func withConfidence(_ confidence: Double) throws -> ShapeIntent {
+        try ShapeIntent(suggestedTemplate: suggestedTemplate, confidence: suggestedTemplate == nil ? 0 : min(1, max(0, confidence)))
+    }
+}
+
+private func stableUUID(_ text: String) -> UUID {
+    var hash: UInt64 = 1_469_598_103_934_665_603
+    for byte in text.utf8 { hash ^= UInt64(byte); hash &*= 1_099_511_628_211 }
+    let secondary = hash ^ 0x9e37_79b9_7f4a_7c15
+    func byte(_ value: UInt64) -> UInt8 { UInt8(truncatingIfNeeded: value) }
+    return UUID(uuid: (byte(hash >> 56), byte(hash >> 48), byte(hash >> 40), byte(hash >> 32), byte(hash >> 24), byte(hash >> 16), 0x50, byte(hash), 0x80, byte(secondary >> 48), byte(secondary >> 40), byte(secondary >> 32), byte(secondary >> 24), byte(secondary >> 16), byte(secondary >> 8), byte(secondary)))
+}

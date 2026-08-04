@@ -1,5 +1,16 @@
 {
-  "containerIdentifier": "iCloud.io.shaperoom.placeholder",
+  "containerIdentifier": "iCloud.io.shaperoom.app",
+  "environment": "development",
   "databaseIntent": ["private", "shared"],
-  "credentials": "not-configured"
+  "accountRequirement": "signed-in-iCloud-account",
+  "recordTypes": {
+    "SRRoom": ["roomID", "name", "emoji", "ownerID", "createdAt", "updatedAt", "schemaVersion"],
+    "SRMember": ["memberID", "roomReference", "displayName", "emoji", "role", "joinedAt"],
+    "SRMission": ["missionID", "roomReference", "title", "shapeTemplate", "normalizedRouteData", "startsAt", "endsAt", "repeatRule", "guestPassEnabled"],
+    "SRCompletion": ["completionID", "missionReference", "memberReference", "normalizedArtworkData", "completionBand", "revealState", "message", "userApprovedAt"],
+    "SRReaction": ["reactionID", "completionReference", "memberReference", "emoji", "createdAt"]
+  },
+  "privacyInvariant": "raw workout GPS, HealthKit identifiers and metrics, exact workout timestamps, source applications, and source images never enter CloudKit",
+  "healthDerivedContentGate": "HEALTHKIT_CLOUD_POLICY_REVIEW_REQUIRED; conservative fallback stores only approved completion state and ShapeSpec identity",
+  "productionDeployment": "requires CloudKit Dashboard schema promotion and device evidence"
 }

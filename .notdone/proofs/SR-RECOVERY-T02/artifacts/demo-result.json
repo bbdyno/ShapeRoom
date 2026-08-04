@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "fixture": "demo-heart-offline",
+  "udid": "FD0EABE9-87FC-4CC4-AD62-04D92599F86F",
+  "resultIdentifier": "result.title",
+  "privacyIdentifier": "privacy.preview",
+  "cleanInstall": true,
+  "source": "xcresult-attachment",
+  "testIdentifier": "ShapeRoomUITests/testOfflineDemoTraversesCreateCandidateRouteRunAndResult()",
+  "exportedAttachment": "6B845FA5-699C-4CAE-84CF-517A5D2C199F.png",
+  "suggestedAttachment": "demo-result_0_8F70DC3A-FB01-40B6-98DC-6DD5A49FA75C.png",
+  "sha256": "9617396c1e6d8e68b8a7e7e62d2bbb6bb1c24dae9d8e738f28f26edef4b7252d"
+}

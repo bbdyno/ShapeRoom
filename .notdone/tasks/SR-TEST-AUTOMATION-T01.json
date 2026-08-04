@@ -3,6 +3,8 @@
   "task_id": "SR-TEST-AUTOMATION-T01",
   "parent_goal_id": "SR-MVP-002",
   "status": "PASS",
+  "reconciled_by": "SR-RECOVERY-T01",
+  "reconciled_at": "2026-08-04T01:10:33Z",
   "dependencies": ["SR-IOS-APP-T01"],
   "command": "scripts/verification/verify_local_mvp.sh --artifacts .notdone/proofs/SR-TEST-AUTOMATION-T01/artifacts",
   "verification_commands": ["scripts/verification/scan_contracts.sh", "scripts/verification/verify_local_mvp.sh --artifacts .notdone/proofs/SR-TEST-AUTOMATION-T01/artifacts", "git diff --check"],

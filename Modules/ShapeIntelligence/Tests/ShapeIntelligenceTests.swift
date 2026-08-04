@@ -12,11 +12,48 @@ final class ShapeIntelligenceTests: XCTestCase {
             XCTAssertEqual(first, second)
             XCTAssertTrue(first.normalizedPath.strokes.flatMap(\.points).allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
         }
+        XCTAssertNotEqual(try provider.makeShape(TemplateShapeRequest(template: .initial, initial: "A")), try provider.makeShape(TemplateShapeRequest(template: .initial, initial: "Z")))
     }
-    func testSketchAndInitialValidation() throws {
+
+    func testSketchNormalizationPreservesEndpointsAndRejectsInvalidInput() throws {
         XCTAssertThrowsError(try DefaultShapeTemplateProvider().makeShape(TemplateShapeRequest(template: .initial)))
         XCTAssertThrowsError(try DefaultSketchNormalizer().normalize([SketchStrokeInput(points: [RawCanvasPoint(x: 0, y: 0)])]))
-        let result = try DefaultSketchNormalizer().normalize([SketchStrokeInput(points: [RawCanvasPoint(x: 0, y: 0), RawCanvasPoint(x: 10, y: 10)])])
-        XCTAssertEqual(result.normalizedPath.strokes.count, 1)
+        let input = [RawCanvasPoint(x: 0, y: 0), RawCanvasPoint(x: 1, y: 0), RawCanvasPoint(x: 2, y: 1), RawCanvasPoint(x: 3, y: 1)]
+        let result = try DefaultSketchNormalizer().normalize([SketchStrokeInput(points: input)])
+        let points = result.normalizedPath.strokes[0].points
+        XCTAssertEqual(try XCTUnwrap(points.first).x, 0.04, accuracy: 0.000_001)
+        XCTAssertEqual(try XCTUnwrap(points.first).y, 0.04, accuracy: 0.000_001)
+        XCTAssertEqual(try XCTUnwrap(points.last).x, 0.96, accuracy: 0.000_001)
+        XCTAssertEqual(try XCTUnwrap(points.last).y, 0.3466666666666667, accuracy: 0.000_001)
+        XCTAssertEqual(result.appliedSteps, [.translate, .scalePreservingAspect, .resample, .simplify])
+    }
+
+    func testTransformAnchorsAndDeterministicIntent() async throws {
+        let path = try NormalizedPath(strokes: [try NormalizedStroke(points: [
+            try NormalizedPoint(x: 0.2, y: 0.2), try NormalizedPoint(x: 0.5, y: 0.8), try NormalizedPoint(x: 0.8, y: 0.2)
+        ])])
+        let anchors = try DefaultShapeAnchorGenerator().anchors(for: path)
+        XCTAssertEqual(anchors.map(\.kind), [.start, .end, .corner])
+        XCTAssertEqual(try DefaultShapeTransformer().apply(ShapeTransform(), to: path), path)
+        let rotated = try DefaultShapeTransformer().apply(ShapeTransform(rotationRadians: .pi / 4), to: path)
+        XCTAssertTrue(rotated.strokes.flatMap(\.points).allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
+        XCTAssertNotEqual(rotated, path)
+        let intent = try await DeterministicShapeIntentInterpreter().interpretLocally(text: "make a heart route")
+        XCTAssertEqual(intent.suggestedTemplate, .heart)
+        XCTAssertEqual(intent.confidence, 1)
+        let unknown = try await DeterministicShapeIntentInterpreter().interpretLocally(text: "37.5665, 126.9780")
+        XCTAssertNil(unknown.suggestedTemplate)
+    }
+
+    func testOptionalAdaptersFailClosedWhenNoModelIsConfigured() async throws {
+        XCTAssertThrowsError(try CoreMLVisionShapeIntentInterpreter().loadBundledModel())
+        do {
+            _ = try await MLKitShapeIntentInterpreter().interpretLocally(text: "heart")
+            XCTFail("ML Kit boundary must fail without a linked adapter")
+        } catch {}
+        do {
+            _ = try await UnavailableShapeIntentInterpreter().interpretLocally(text: "heart")
+            XCTFail("unavailable adapter must fail")
+        } catch {}
     }
 }

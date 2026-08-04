@@ -3,6 +3,8 @@
   "task_id": "SR-ROUTE-ML-T01",
   "parent_goal_id": "SR-MVP-002",
   "status": "PASS",
+  "reconciled_by": "SR-RECOVERY-T01",
+  "reconciled_at": "2026-08-04T01:10:33Z",
   "dependencies": ["SR-PRODUCT-T01", "SR-DESIGN-T01"],
   "command": "Harness/tests/test_g0_bootstrap.sh",
   "verification_commands": ["tuist generate --no-open", "Harness/tests/test_g0_bootstrap.sh", "git diff --check"],
