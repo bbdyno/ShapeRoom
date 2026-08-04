@@ -1,43 +1,189 @@
 import Foundation
 
-public struct MemberID: Codable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue } }
-public enum MemberSignInMethod: String, Codable, Sendable { case apple, demo }
-public struct MemberProfile: Codable, Equatable, Sendable {
-    public let id: MemberID; public var displayName: String; public let signInMethod: MemberSignInMethod; public let createdAt: Date
-    public init(id: MemberID, displayName: String, signInMethod: MemberSignInMethod, createdAt: Date = Date()) throws { let value = displayName.trimmingCharacters(in: .whitespacesAndNewlines); guard (1...40).contains(value.count) else { throw MemberDataError.invalidDisplayName }; self.id = id; self.displayName = value; self.signInMethod = signInMethod; self.createdAt = createdAt }
+/// A device-local profile identifier. It is deliberately unrelated to an Apple, CloudKit, or
+/// purchase identity and is safe to use only as an opaque local scope.
+public struct LocalProfileID: Codable, Hashable, Sendable {
+    public let rawValue: UUID
+    public init(rawValue: UUID = UUID()) { self.rawValue = rawValue }
 }
-public struct MemberSession: Codable, Equatable, Sendable { public let memberID: MemberID; public let method: MemberSignInMethod; public init(memberID: MemberID, method: MemberSignInMethod) { self.memberID = memberID; self.method = method } }
-public enum MemberDataError: Error, Equatable, Sendable { case signedOut, invalidDisplayName, unavailable, demoDisabled, missingProfile, deletionUnavailable }
 
-public protocol MemberSessionStoring: Sendable { func restoreSession() async -> MemberSession?; func saveSession(_ session: MemberSession) async throws; func clearSession() async }
-public protocol MemberProfileRepository: Sendable { func profile(for id: MemberID) async throws -> MemberProfile?; func save(_ profile: MemberProfile) async throws; func requestDeletion(for id: MemberID) async throws }
-/// CloudKit belongs behind this boundary. A production app must inject an approved backing; it never silently makes an anonymous session.
-public protocol MemberCloudBacking: Sendable { func loadProfile(id: MemberID) async throws -> MemberProfile?; func saveProfile(_ profile: MemberProfile) async throws; func requestDeletion(id: MemberID) async throws }
-public struct UnavailableMemberCloudBacking: MemberCloudBacking { public init() {} ; public func loadProfile(id: MemberID) async throws -> MemberProfile? { throw MemberDataError.unavailable }; public func saveProfile(_: MemberProfile) async throws { throw MemberDataError.unavailable }; public func requestDeletion(id: MemberID) async throws { throw MemberDataError.deletionUnavailable } }
+public enum LocalAvatarStyle: String, Codable, CaseIterable, Sendable {
+    case heart
+    case star
+    case dog
+    case cat
+    case fish
+    case initials
+}
 
-public actor LocalMemberRepository: MemberSessionStoring, MemberProfileRepository {
-    private struct Snapshot: Codable { var session: MemberSession?; var profiles: [String: MemberProfile]; var deletionRequests: Set<String> }
-    private let fileURL: URL; private var snapshot: Snapshot
-    public init(fileURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("ShapeRoom/member.json")) {
-        self.fileURL = fileURL
-        self.snapshot = (try? JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: fileURL))) ?? Snapshot(session: nil, profiles: [:], deletionRequests: [])
+public enum PreferredLanguage: String, Codable, CaseIterable, Sendable {
+    case device
+    case korean
+    case english
+
+    public var roomLanguageCode: String {
+        switch self {
+        case .device: "und"
+        case .korean: "ko"
+        case .english: "en"
+        }
     }
-    public func restoreSession() -> MemberSession? { snapshot.session }
-    public func saveSession(_ session: MemberSession) throws { snapshot.session = session; try persist() }
-    public func clearSession() { snapshot.session = nil; try? persist() }
-    public func profile(for id: MemberID) -> MemberProfile? { snapshot.profiles[id.rawValue] }
-    public func save(_ profile: MemberProfile) throws { snapshot.profiles[profile.id.rawValue] = profile; try persist() }
-    public func requestDeletion(for id: MemberID) throws { guard snapshot.profiles[id.rawValue] != nil else { throw MemberDataError.missingProfile }; snapshot.deletionRequests.insert(id.rawValue); snapshot.profiles.removeValue(forKey: id.rawValue); snapshot.session = nil; try persist() }
-    public func hasDeletionRequest(for id: MemberID) -> Bool { snapshot.deletionRequests.contains(id.rawValue) }
-    private func persist() throws { try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true); try JSONEncoder().encode(snapshot).write(to: fileURL, options: .atomic) }
 }
 
-public struct MemberSessionService: Sendable {
-    private let sessions: any MemberSessionStoring; private let profiles: any MemberProfileRepository
-    public init(sessions: any MemberSessionStoring, profiles: any MemberProfileRepository) { self.sessions = sessions; self.profiles = profiles }
-    public func restore() async throws -> MemberProfile? { guard let session = await sessions.restoreSession() else { return nil }; guard let profile = try await profiles.profile(for: session.memberID) else { await sessions.clearSession(); return nil }; return profile }
-    public func establish(id: MemberID, method: MemberSignInMethod, suggestedName: String?) async throws -> MemberProfile { let existing = try await profiles.profile(for: id); let profile: MemberProfile; if let existing { profile = existing } else { profile = try MemberProfile(id: id, displayName: suggestedName?.isEmpty == false ? suggestedName! : "Shape Runner", signInMethod: method) }; try await profiles.save(profile); try await sessions.saveSession(.init(memberID: id, method: method)); return profile }
-    public func update(_ profile: MemberProfile) async throws -> MemberProfile { try await profiles.save(profile); return profile }
-    public func signOut() async { await sessions.clearSession() }
-    public func requestDeletion(_ profile: MemberProfile) async throws { try await profiles.requestDeletion(for: profile.id) }
+public enum ProfileVisibility: String, Codable, CaseIterable, Sendable {
+    case localOnly
+    case roomMembers
+}
+
+public struct LocalUserProfile: Codable, Equatable, Sendable {
+    public let id: LocalProfileID
+    public var nickname: String
+    public var avatarStyle: LocalAvatarStyle
+    public var preferredLanguage: PreferredLanguage
+    public var visibility: ProfileVisibility
+    public var onboardingCompleted: Bool
+    public let schemaVersion: Int
+
+    public init(
+        id: LocalProfileID = LocalProfileID(),
+        nickname: String,
+        avatarStyle: LocalAvatarStyle,
+        preferredLanguage: PreferredLanguage = .device,
+        visibility: ProfileVisibility = .localOnly,
+        onboardingCompleted: Bool,
+        schemaVersion: Int = 1
+    ) throws {
+        let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...24).contains(trimmed.count), !trimmed.contains("\n"), schemaVersion == 1 else {
+            throw LocalProfileError.invalidNickname
+        }
+        self.id = id
+        self.nickname = trimmed
+        self.avatarStyle = avatarStyle
+        self.preferredLanguage = preferredLanguage
+        self.visibility = visibility
+        self.onboardingCompleted = onboardingCompleted
+        self.schemaVersion = schemaVersion
+    }
+
+    public static func skippedDefault() -> LocalUserProfile {
+        try! LocalUserProfile(
+            nickname: "Shape Runner",
+            avatarStyle: .initials,
+            onboardingCompleted: true
+        )
+    }
+}
+
+public enum LocalProfileError: Error, Equatable, Sendable {
+    case invalidNickname
+    case corruptStorage
+    case writeFailed
+}
+
+public protocol LocalProfileRepository: Sendable {
+    func load() async throws -> LocalUserProfile?
+    func save(_ profile: LocalUserProfile) async throws
+    func reset() async throws
+}
+
+/// JSON is atomically replaced so an interrupted onboarding write never exposes a partial
+/// profile. The file contains local preference data only.
+public actor FileLocalProfileRepository: LocalProfileRepository {
+    private let fileURL: URL
+    private let fileManager: FileManager
+
+    public init(fileURL: URL, fileManager: FileManager = .default) {
+        self.fileURL = fileURL
+        self.fileManager = fileManager
+    }
+
+    public func load() throws -> LocalUserProfile? {
+        guard fileManager.fileExists(atPath: fileURL.path) else { return nil }
+        do {
+            return try JSONDecoder().decode(LocalUserProfile.self, from: Data(contentsOf: fileURL))
+        } catch {
+            throw LocalProfileError.corruptStorage
+        }
+    }
+
+    public func save(_ profile: LocalUserProfile) throws {
+        do {
+            try fileManager.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(profile).write(to: fileURL, options: .atomic)
+        } catch {
+            throw LocalProfileError.writeFailed
+        }
+    }
+
+    public func reset() throws {
+        guard fileManager.fileExists(atPath: fileURL.path) else { return }
+        do { try fileManager.removeItem(at: fileURL) }
+        catch { throw LocalProfileError.writeFailed }
+    }
+}
+
+public struct CloudProfileProjection: Codable, Equatable, Sendable {
+    public let opaqueProfileID: String
+    public let nickname: String
+    public let avatarStyle: LocalAvatarStyle
+    public let language: String
+
+    public init(profile: LocalUserProfile) {
+        opaqueProfileID = profile.id.rawValue.uuidString.lowercased()
+        nickname = profile.nickname
+        avatarStyle = profile.avatarStyle
+        language = profile.preferredLanguage.roomLanguageCode
+    }
+}
+
+/// MemberData intentionally knows no CloudKit or RoomData type. AppServices supplies the adapter
+/// when an explicit room action needs a projection.
+public protocol CloudUserProfileRepository: Sendable {
+    func saveProjection(_ projection: CloudProfileProjection) async throws
+    func clearProjection(opaqueProfileID: String) async throws
+}
+
+public struct UnavailableCloudUserProfileRepository: CloudUserProfileRepository {
+    public init() {}
+    public func saveProjection(_: CloudProfileProjection) async throws {}
+    public func clearProjection(opaqueProfileID _: String) async throws {}
+}
+
+public actor LocalProfileService {
+    private let repository: any LocalProfileRepository
+
+    public init(repository: any LocalProfileRepository) { self.repository = repository }
+
+    public func load() async throws -> LocalUserProfile? { try await repository.load() }
+
+    public func complete(
+        nickname: String,
+        avatarStyle: LocalAvatarStyle,
+        preferredLanguage: PreferredLanguage,
+        visibility: ProfileVisibility
+    ) async throws -> LocalUserProfile {
+        let profile = try LocalUserProfile(
+            nickname: nickname,
+            avatarStyle: avatarStyle,
+            preferredLanguage: preferredLanguage,
+            visibility: visibility,
+            onboardingCompleted: true
+        )
+        try await repository.save(profile)
+        return profile
+    }
+
+    public func skip() async throws -> LocalUserProfile {
+        let profile = LocalUserProfile.skippedDefault()
+        try await repository.save(profile)
+        return profile
+    }
+
+    public func update(_ profile: LocalUserProfile) async throws -> LocalUserProfile {
+        try await repository.save(profile)
+        return profile
+    }
+
+    public func reset() async throws { try await repository.reset() }
 }

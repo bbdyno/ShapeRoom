@@ -3,104 +3,152 @@ import XCTest
 @testable import Domain
 
 final class RoomDataTests: XCTestCase {
-    func testPrivateRoomCapAndQuota() throws {
-        let host = try RoomMember(id: RoomMemberID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!), role: .host, initials: "H")
-        let room = try PrivateRoom(id: RoomID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!), title: "Morning", hostID: host.id, members: [host])
-        XCTAssertEqual(room.visibility, .invitationOnly)
+    func testCodableRevisionRejectsNegativeValue() throws {
+        let encoded = "{\"value\":-1}".data(using: .utf8)!
+        XCTAssertThrowsError(try JSONDecoder().decode(RoomRevision.self, from: encoded))
+    }
+
+    func testQuotaBoundariesAndNoAccountGate() async throws {
+        XCTAssertTrue(try RoomQuota(isPro: false, activeRooms: 0).canCreate)
         XCTAssertFalse(try RoomQuota(isPro: false, activeRooms: 1).canCreate)
         XCTAssertTrue(try RoomQuota(isPro: true, activeRooms: 9).canCreate)
+        XCTAssertFalse(try RoomQuota(isPro: true, activeRooms: 10).canCreate)
+
+        let (room, _) = try makeRoom()
+        let repository = MockRoomRepository(accessState: .noICloudAccount(.signInToICloud))
+        await XCTAssertThrowsErrorAsync(try await repository.create(room, quota: try RoomQuota(isPro: false, activeRooms: 0))) { error in
+            XCTAssertEqual(error as? RoomDataError, .iCloudNoAccount)
+        }
     }
 
-    func testOfflineCompletionPersistsAndRemainsIdempotent() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let fileURL = directory.appendingPathComponent("rooms.json")
-        let host = try RoomMember(id: RoomMemberID(), role: .host, initials: "H")
-        let room = try PrivateRoom(id: RoomID(), title: "Room", hostID: host.id, members: [host])
-        let repository = LocalRoomRepository(rooms: [room], offline: true, fileURL: fileURL)
-        let completion = try makeCompletion(roomID: room.id)
+    func testInviteExpiryCapacityAndDuplicateJoinAreDeterministic() async throws {
+        let (room, host) = try makeRoom()
+        let invitation = try RoomInvitation(opaqueInvitationID: "invite-1", roomID: room.id, hostMemberID: host.id, title: room.title, expiresAtTick: 2)
+        let repository = MockRoomRepository(rooms: [room], tick: 1)
+        let member = try makeMember(id: RoomMemberID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!), name: "Guest")
+        let joined = try await repository.acceptInvite(invitation, member: member)
+        XCTAssertEqual(joined.members.count, 2)
+        let duplicate = try await repository.acceptInvite(invitation, member: member)
+        XCTAssertEqual(duplicate, joined)
 
-        let first = try await repository.submit(completion, expected: room.revision)
-        let second = try await repository.submit(completion, expected: room.revision)
-        XCTAssertEqual(first, .pending(completion.id)); XCTAssertEqual(first, second)
-
-        let restored = LocalRoomRepository(fileURL: fileURL)
-        let restoredPending = await restored.pendingMutations()
-        XCTAssertEqual(restoredPending, [.completion(completion)])
+        let expired = try RoomInvitation(opaqueInvitationID: "invite-2", roomID: room.id, hostMemberID: host.id, title: room.title, expiresAtTick: 1)
+        await XCTAssertThrowsErrorAsync(try await repository.previewInvite(expired)) { error in
+            XCTAssertEqual(error as? RoomDataError, .invitationExpired)
+        }
     }
 
-    func testRevealedCanvasContainsNormalizedLogsAndBoundedReactions() async throws {
-        let host = try RoomMember(id: RoomMemberID(), role: .host, initials: "H")
-        let room = try PrivateRoom(id: RoomID(), title: "Room", hostID: host.id, members: [host])
-        let repository = LocalRoomRepository(rooms: [room])
-        let capsule = try RouteCapsule(shapeID: ShapeID(), routeID: RouteID(), normalizedPath: try makePath(), estimatedDistanceMeters: 1_000)
-        let challenge = try RoomChallenge(id: ChallengeID(), roomID: room.id, capsule: capsule, state: .active, revealState: .revealed, guestRoutePass: .notNeeded, startsAt: .distantPast, endsAt: .distantFuture)
-        let challengeRoom = try await repository.saveChallenge(challenge, expected: room.revision)
-        let completion = try makeCompletion(roomID: room.id)
-        let completionResult = try await repository.submit(completion, expected: challengeRoom.revision)
-        guard case .confirmed(_, let completionRevision) = completionResult else { return XCTFail("completion should be confirmed") }
-        let reaction = RoomReaction(id: ReactionID(), completionID: completion.id, emoji: .sparkles, memberID: host.id)
-        _ = try await repository.react(reaction, expected: completionRevision)
+    func testHostOnlyMonotonicChallengeLifecycleAndBlindReveal() async throws {
+        let (room, host) = try makeRoom()
+        let repository = MockRoomRepository(rooms: [room])
+        let challenge = try makeChallenge(roomID: room.id, state: .scheduled, mode: .blind)
+        let saved = try await repository.saveChallenge(challenge, by: host.id, expected: room.revision)
+        let active = try await repository.transitionChallenge(roomID: room.id, to: .active, by: host.id)
+        XCTAssertEqual(active.state, .active)
+        await XCTAssertThrowsErrorAsync(try await repository.transitionChallenge(roomID: room.id, to: .scheduled, by: host.id)) { error in
+            XCTAssertEqual(error as? RoomDataError, .invalidTransition)
+        }
 
+        let result = try makeResult(roomID: room.id, challengeID: challenge.id, memberID: host.id)
+        let stored = try await repository.applyPublishedResult(result)
+        XCTAssertEqual(stored.visibility, .concealed)
+        let ownConcealed = try await repository.visibleResults(roomID: room.id, for: host.id)
+        XCTAssertEqual(ownConcealed.count, 1)
+        _ = try await repository.transitionChallenge(roomID: room.id, to: .completed, by: host.id)
+        let revealed = try await repository.reveal(roomID: room.id, by: host.id)
+        XCTAssertEqual(revealed.state, .revealed)
+        let visible = try await repository.visibleResults(roomID: room.id, for: host.id)
+        XCTAssertEqual(visible.first?.visibility, .visible)
+        XCTAssertEqual(saved.revision, try RoomRevision(1))
+    }
+
+    func testReactionRequiresVisibleResultAndConservativeModeration() async throws {
+        let (room, host) = try makeRoom()
+        let filter = FixedProfanityFilter(.unavailable)
+        let repository = MockRoomRepository(rooms: [room], profanityFilter: filter)
+        let challenge = try makeChallenge(roomID: room.id, state: .active, mode: .immediate)
+        let changed = try await repository.saveChallenge(challenge, by: host.id, expected: room.revision)
+        let result = try makeResult(roomID: room.id, challengeID: challenge.id, memberID: host.id)
+        let stored = try await repository.applyPublishedResult(result)
+        XCTAssertEqual(stored.visibility, .visible)
+        let reaction = try RoomReaction(id: ReactionID(), roomID: room.id, challengeID: challenge.id, opaqueResultID: result.opaqueResultID, memberID: host.id, emoji: .heart, message: "safe line")
+        await XCTAssertThrowsErrorAsync(try await repository.react(reaction, expected: changed.revision)) { error in
+            XCTAssertEqual(error as? RoomDataError, .moderationUnavailable)
+        }
+    }
+
+    func testReportBlockAndRecapContainNoRouteLogsOrRank() async throws {
+        let (room, host) = try makeRoom()
+        let member = try makeMember(id: RoomMemberID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000000B")!), name: "Friend")
+        let withMember = try PrivateRoom(id: room.id, title: room.title, hostID: host.id, members: [host, member])
+        let repository = MockRoomRepository(rooms: [withMember])
+        let challenge = try makeChallenge(roomID: room.id, state: .revealed, mode: .immediate)
+        _ = try await repository.saveChallenge(challenge, by: host.id, expected: withMember.revision)
+        _ = try await repository.applyPublishedResult(makeResult(roomID: room.id, challengeID: challenge.id, memberID: member.id))
+        try await repository.block(memberID: member.id)
         let recap = try await repository.recap(roomID: room.id)
-        XCTAssertEqual(recap.routeLogs, [completion])
-        XCTAssertEqual(recap.reactions, [reaction])
-        XCTAssertFalse(String(describing: recap).localizedCaseInsensitiveContains("latitude"))
+        XCTAssertEqual(recap.submittedCount, 0)
+        XCTAssertFalse(String(describing: recap).localizedCaseInsensitiveContains("rank"))
+        let report = try await repository.report(memberID: member.id, roomID: room.id, reason: .safety)
+        XCTAssertEqual(report, .pending)
     }
 
-    func testReactionAuthorMustMatchMemberProfileAndSensitiveStateCanBeCleared() async throws {
-        let memberID = RoomMemberID()
-        let host = try RoomMember(id: memberID, role: .host, initials: "ME", profileID: "profile-42")
-        let room = try PrivateRoom(id: RoomID(), title: "Account", hostID: memberID, members: [host])
-        let repository = LocalRoomRepository(rooms: [room])
-        let capsule = try RouteCapsule(shapeID: ShapeID(), routeID: RouteID(), normalizedPath: try makePath(), estimatedDistanceMeters: 1_000)
-        let challenge = try RoomChallenge(id: ChallengeID(), roomID: room.id, capsule: capsule, state: .active, revealState: .revealed, guestRoutePass: .notNeeded, startsAt: .distantPast, endsAt: .distantFuture)
-        let updated = try await repository.saveChallenge(challenge, expected: room.revision)
-        let completion = try makeCompletion(roomID: room.id)
-        _ = try await repository.submit(completion, expected: updated.revision)
-        let invalid = RoomReaction(id: ReactionID(), completionID: completion.id, emoji: .heart, memberID: memberID, roomID: room.id, authorProfileID: "other-profile")
-        do { _ = try await repository.react(invalid, expected: RoomRevision(2)); XCTFail("profile mismatch must fail") }
-        catch let error as RoomDataError { XCTAssertEqual(error, .invalidReaction) }
-        try await repository.clearSensitiveState(for: .logout)
-        let clearedRooms = await repository.rooms()
-        XCTAssertEqual(clearedRooms, [])
+    func testMockIDSourceIsInjectedAndStable() async throws {
+        let id = RoomMemberID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000000C")!)
+        let repository = MockRoomRepository(idSource: FixedRoomIDSource(members: [id]))
+        let source = await repository.idSource
+        let next = await source.nextMemberID()
+        XCTAssertEqual(next, id)
     }
 
-    func testAccountScopedLocalStoresAreIsolatedAndDoNotExposeProfileInFilename() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let first = try RoomRepositoryFactory.local(forSocialProfileID: "social-alice", baseDirectory: directory)
-        let second = try RoomRepositoryFactory.local(forSocialProfileID: "social-bob", baseDirectory: directory)
-        let firstURL = try RoomRepositoryFactory.accountFileURL(forSocialProfileID: "social-alice", baseDirectory: directory)
-        let secondURL = try RoomRepositoryFactory.accountFileURL(forSocialProfileID: "social-bob", baseDirectory: directory)
-        XCTAssertNotEqual(firstURL, secondURL)
-        XCTAssertFalse(firstURL.lastPathComponent.contains("social-alice"))
+    func testRoomMutationLeaseRejectsOrdinarySameRoomWritesButKeepsOtherRoomsIndependent() async throws {
+        let (firstRoom, firstHost) = try makeRoom()
+        let secondHost = try makeMember(id: RoomMemberID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!), name: "Second host", role: .host)
+        let secondRoom = try PrivateRoom(id: RoomID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000020")!), title: "Evening shapes", hostID: secondHost.id, members: [secondHost])
+        let repository = MockRoomRepository(rooms: [firstRoom, secondRoom])
+        let firstJoiner = try makeMember(id: RoomMemberID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!), name: "First joiner")
+        let secondJoiner = try makeMember(id: RoomMemberID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!), name: "Second joiner")
 
-        let host = try RoomMember(id: RoomMemberID(), role: .host, initials: "A", socialProfileID: "social-alice")
-        let room = try PrivateRoom(id: RoomID(), title: "Alice only", hostID: host.id, members: [host])
-        _ = try await first.create(room, quota: RoomQuota(isPro: true, activeRooms: 0))
-        let firstRooms = await first.rooms()
-        let secondRooms = await second.rooms()
-        XCTAssertEqual(firstRooms, [room])
-        XCTAssertEqual(secondRooms, [])
-    }
+        let lease = try await repository.reserveRoomMutation(roomID: firstRoom.id)
+        await XCTAssertThrowsErrorAsync(try await repository.join(roomID: firstRoom.id, member: firstJoiner)) { error in
+            XCTAssertEqual(error as? RoomDataError, .roomMutationReserved)
+        }
+        _ = try await repository.join(roomID: secondRoom.id, member: secondJoiner)
+        let leased = try await repository.join(roomID: firstRoom.id, member: firstJoiner, lease: lease)
+        XCTAssertEqual(leased.members.count, 2)
 
-    func testRemoteChallengeMergeMakesReceivedCapsuleFollowable() async throws {
-        let host = try RoomMember(id: RoomMemberID(), role: .host, initials: "H")
-        let room = try PrivateRoom(id: RoomID(), title: "Shared", hostID: host.id, members: [host])
-        let capsule = try RouteCapsule(shapeID: ShapeID(), routeID: RouteID(), normalizedPath: try makePath(), estimatedDistanceMeters: 1_500)
-        let challenge = try RoomChallenge(id: ChallengeID(), roomID: room.id, capsule: capsule, state: .active, revealState: .concealed, guestRoutePass: .granted, startsAt: .distantPast, endsAt: .distantFuture)
-        let repository = LocalRoomRepository()
-        try await repository.mergeRemoteRooms([room])
-        try await repository.mergeRemoteChallenges([challenge])
-        let restored = try await repository.challenge(roomID: room.id)?.capsule
-        XCTAssertEqual(restored, capsule)
+        await repository.releaseRoomMutation(lease)
+        let afterRelease = try await repository.archive(roomID: firstRoom.id, by: firstHost.id)
+        XCTAssertTrue(afterRelease.archived)
     }
 
-    private func makeCompletion(roomID: RoomID) throws -> NormalizedCompletion {
-        try NormalizedCompletion(id: CompletionID(), roomID: roomID, normalizedPath: try makePath(), completedAt: .distantPast, message: "Done")
+    private func makeRoom() throws -> (PrivateRoom, RoomMember) {
+        let host = try makeMember(id: RoomMemberID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!), name: "Host", role: .host)
+        return (try PrivateRoom(id: RoomID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000010")!), title: "Morning shapes", hostID: host.id, members: [host]), host)
     }
-    private func makePath() throws -> NormalizedPath {
-        try NormalizedPath(strokes: [try NormalizedStroke(points: [try NormalizedPoint(x: 0, y: 0), try NormalizedPoint(x: 1, y: 1)])])
+
+    private func makeMember(id: RoomMemberID, name: String, role: RoomMembershipRole = .member) throws -> RoomMember {
+        RoomMember(id: id, projection: try RoomProfileProjection(opaqueProfileID: "profile-\(id.rawValue.uuidString)", nickname: name, avatarStyle: .orbit, language: "en"), role: role)
     }
+
+    private func makeChallenge(roomID: RoomID, state: RoomChallengeState, mode: RoomRevealMode) throws -> RoomChallenge {
+        let path = try NormalizedPath(strokes: [try NormalizedStroke(points: [try NormalizedPoint(x: 0, y: 0), try NormalizedPoint(x: 1, y: 1)])])
+        let shape = try ShapeSpec(id: ShapeID(), template: .heart, origin: .template, normalizedPath: path)
+        return try RoomChallenge(id: ChallengeID(), roomID: roomID, shapeSpec: shape, state: state, revealMode: mode, guestRoutePass: .notGranted)
+    }
+
+    private func makeResult(roomID: RoomID, challengeID: ChallengeID, memberID: RoomMemberID) throws -> RoomPublishedResultView {
+        let artwork = try NormalizedPath(strokes: [try NormalizedStroke(points: [try NormalizedPoint(x: 0, y: 0), try NormalizedPoint(x: 1, y: 1)])])
+        return try RoomPublishedResultView(opaqueResultID: "result-\(memberID.rawValue.uuidString)", roomID: roomID, challengeID: challengeID, memberID: memberID, normalizedArtwork: artwork, completionBand: .completed, visibility: .visible, message: "Nice")
+    }
+}
+
+private struct FixedProfanityFilter: RoomProfanityFiltering {
+    let value: RoomProfanityDecision
+    init(_ value: RoomProfanityDecision) { self.value = value }
+    func evaluate(_ message: String) async -> RoomProfanityDecision { value }
+}
+
+private func XCTAssertThrowsErrorAsync<T>(_ expression: @autoclosure () async throws -> T, _ verify: (Error) -> Void) async {
+    do { _ = try await expression(); XCTFail("Expected error") }
+    catch { verify(error) }
 }

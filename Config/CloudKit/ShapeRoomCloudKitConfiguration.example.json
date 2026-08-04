@@ -1,16 +1,34 @@
 {
+  "schemaVersion": 2,
   "containerIdentifier": "iCloud.io.shaperoom.app",
-  "environment": "development",
-  "databaseIntent": ["private", "shared"],
-  "accountRequirement": "signed-in-iCloud-account",
-  "recordTypes": {
-    "SRRoom": ["roomID", "name", "emoji", "ownerID", "createdAt", "updatedAt", "schemaVersion"],
-    "SRMember": ["memberID", "roomReference", "displayName", "emoji", "role", "joinedAt"],
-    "SRMission": ["missionID", "roomReference", "title", "shapeTemplate", "normalizedRouteData", "startsAt", "endsAt", "repeatRule", "guestPassEnabled"],
-    "SRCompletion": ["completionID", "missionReference", "memberReference", "normalizedArtworkData", "completionBand", "revealState", "message", "userApprovedAt"],
-    "SRReaction": ["reactionID", "completionReference", "memberReference", "emoji", "createdAt"]
+  "environment": "development-example-only",
+  "databaseIntent": {
+    "privateCustomZone": ["SRRoom", "SRQuotaCycle", "SRQuotaEvent", "SRBlockEntry"],
+    "sharedAcceptedCustomZoneOnly": ["SRRoomMember", "SRChallenge", "SRShapeStroke", "SRShapePoint", "SRRouteShareMetadata", "SRPublishedResult", "SRResultStroke", "SRResultPoint", "SRReaction", "SRRecap"],
+    "minimalPublic": ["SRTemplateMetadata", "SRFeatureFlag", "SRAppNotice", "SRReportIntake"]
   },
-  "privacyInvariant": "raw workout GPS, HealthKit identifiers and metrics, exact workout timestamps, source applications, and source images never enter CloudKit",
-  "healthDerivedContentGate": "HEALTHKIT_CLOUD_POLICY_REVIEW_REQUIRED; conservative fallback stores only approved completion state and ShapeSpec identity",
-  "productionDeployment": "requires CloudKit Dashboard schema promotion and device evidence"
+  "recordFieldAllowlists": {
+    "SRRoom": ["schemaVersion", "roomID", "title", "invitationOnly", "hostMemberID", "revision", "archived"],
+    "SRRoomMember": ["schemaVersion", "roomID", "memberID", "role", "nickname", "avatarStyle", "language", "membershipState"],
+    "SRChallenge": ["schemaVersion", "roomID", "challengeID", "shapeID", "state", "revealMode", "guestRoutePass", "repeatCadence", "scheduleBand", "revision"],
+    "SRShapeStroke": ["schemaVersion", "challengeID", "ordinal"],
+    "SRShapePoint": ["schemaVersion", "challengeID", "strokeOrdinal", "ordinal", "x", "y"],
+    "SRRouteShareMetadata": ["schemaVersion", "challengeID", "capsuleVersion", "distanceBand", "followEnabled", "privacyPolicyVersion"],
+    "SRPublishedResult": ["schemaVersion", "resultID", "roomID", "challengeID", "memberID", "completionBand", "visibility", "message", "revision"],
+    "SRResultStroke": ["schemaVersion", "resultID", "ordinal"],
+    "SRResultPoint": ["schemaVersion", "resultID", "strokeOrdinal", "ordinal", "x", "y"],
+    "SRReaction": ["schemaVersion", "reactionID", "roomID", "challengeID", "resultID", "memberID", "emoji", "message", "revision"],
+    "SRRecap": ["schemaVersion", "roomID", "challengeID", "revealed", "memberCount", "submittedCount", "resultIDs", "distanceBands", "themeVersion"],
+    "SRQuotaCycle": ["schemaVersion", "cycleKey", "capabilityClass"],
+    "SRQuotaEvent": ["schemaVersion", "eventID", "resourceID", "countDelta"],
+    "SRBlockEntry": ["schemaVersion", "memberID", "accountScope"],
+    "SRReportIntake": ["schemaVersion", "reportID", "roomID", "memberID", "reason", "coarseDay", "appVersion"]
+  },
+  "writeRules": {
+    "privateRoomRoot": "host only; atomic room-root and CKShare relation",
+    "sharedChildren": "accepted exact custom zone only; no shared default zone",
+    "publicReportIntake": "write-only only after external Dashboard role evidence"
+  },
+  "privacyInvariant": "No geographic routes, workout traces, health identifiers, exact workout times, media, credentials, account subjects, links, blobs, or arbitrary record encoding are permitted.",
+  "externalEvidenceDisclaimer": "This non-secret example does not configure CloudKit Dashboard schema, roles, CKShare behavior, account availability, or two-person device validation. Those require separate external evidence."
 }
