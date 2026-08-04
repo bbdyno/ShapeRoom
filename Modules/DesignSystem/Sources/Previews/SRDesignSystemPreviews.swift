@@ -61,7 +61,7 @@ private struct SRPreviewGallery: View {
                                 .font(SRTokens.font(.title3))
                             SRQuotaMeter(model: quota, state: .content, accessibilityLabel: "Route quota", accessibilityHint: "Two routes remain")
                             SRScoreView(model: score, accessibilityLabel: "Shape score", accessibilityHint: "Score out of 100")
-                            SRButton(title: "Start route", systemImage: "figure.run", style: .primary, size: .large, isLoading: false, isDisabled: false, accessibilityHint: "Starts the selected route", action: {})
+                            SRButton(title: "Start route", icon: .routeCreate, style: .primary, size: .large, isLoading: false, isDisabled: false, accessibilityHint: "Starts the selected route", action: {})
                         }
                     }
                 }

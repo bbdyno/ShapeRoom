@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "source_repository": "github.com/google/fonts",
+  "source_commit": "b7b1d76caa907473438546739b2ce3a92631adc3",
+  "registration_status": "PENDING_IOS_APP_HANDOFF",
+  "fonts": [
+    {
+      "face": "display",
+      "relative_path": "App/Resources/Fonts/GowunBatang-Regular.ttf",
+      "source_url": "raw.githubusercontent.com/google/fonts/b7b1d76caa907473438546739b2ce3a92631adc3/ofl/gowunbatang/GowunBatang-Regular.ttf",
+      "source_commit": "b7b1d76caa907473438546739b2ce3a92631adc3",
+      "source_sha256": "466c593e7147412e748af4856d5ad14709b5a860bdf62b9c2546f2c5874e9849",
+      "binary_sha256": "466c593e7147412e748af4856d5ad14709b5a860bdf62b9c2546f2c5874e9849",
+      "license_relative_path": "App/Resources/Licenses/OFL-GowunBatang.txt",
+      "license_sha256": "49a57cc769fa9affd6eefb9070a61e3d3f6b757c97cafb15848bc6d1c81acc78",
+      "family_names": ["Gowun Batang"],
+      "style_names": ["Regular"],
+      "postscript_names": ["GowunBatang-Regular"],
+      "coverage_sample": "ShapeRoom · 안녕하세요 · 경로 만들기 · 123",
+      "ui_app_font_path": "App/Resources/Fonts/GowunBatang-Regular.ttf"
+    },
+    {
+      "face": "display",
+      "relative_path": "App/Resources/Fonts/GowunBatang-Bold.ttf",
+      "source_url": "raw.githubusercontent.com/google/fonts/b7b1d76caa907473438546739b2ce3a92631adc3/ofl/gowunbatang/GowunBatang-Bold.ttf",
+      "source_commit": "b7b1d76caa907473438546739b2ce3a92631adc3",
+      "source_sha256": "dbfcaa646e5831e7478524924f02906f550285a5050699b4e38c9950b3ec4b94",
+      "binary_sha256": "dbfcaa646e5831e7478524924f02906f550285a5050699b4e38c9950b3ec4b94",
+      "license_relative_path": "App/Resources/Licenses/OFL-GowunBatang.txt",
+      "license_sha256": "49a57cc769fa9affd6eefb9070a61e3d3f6b757c97cafb15848bc6d1c81acc78",
+      "family_names": ["Gowun Batang"],
+      "style_names": ["Bold"],
+      "postscript_names": ["GowunBatang-Bold"],
+      "coverage_sample": "ShapeRoom · 안녕하세요 · 경로 만들기 · 123",
+      "ui_app_font_path": "App/Resources/Fonts/GowunBatang-Bold.ttf"
+    },
+    {
+      "face": "body",
+      "relative_path": "App/Resources/Fonts/NotoSansKR-wght.ttf",
+      "source_url": "raw.githubusercontent.com/google/fonts/b7b1d76caa907473438546739b2ce3a92631adc3/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf",
+      "source_commit": "b7b1d76caa907473438546739b2ce3a92631adc3",
+      "source_sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252",
+      "binary_sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252",
+      "license_relative_path": "App/Resources/Licenses/OFL-NotoSansKR.txt",
+      "license_sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9",
+      "family_names": ["Noto Sans KR", "Noto Sans KR Thin"],
+      "style_names": ["Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"],
+      "postscript_names": ["NotoSansKR-Thin", "NotoSansKR-ExtraLight", "NotoSansKR-Light", "NotoSansKR-Regular", "NotoSansKR-Medium", "NotoSansKR-SemiBold", "NotoSansKR-Bold", "NotoSansKR-ExtraBold", "NotoSansKR-Black"],
+      "coverage_sample": "ShapeRoom · 안녕하세요 · 경로 만들기 · 123",
+      "ui_app_font_path": "App/Resources/Fonts/NotoSansKR-wght.ttf"
+    }
+  ]
+}

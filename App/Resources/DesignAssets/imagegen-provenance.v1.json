@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "generator": "OpenAI ImageGen",
+  "result_reference": "019fd455-ab2c-71e3-bde0-6e1474ad0e97/shaperoom-icon-atlas/atlas-transparent.png",
+  "result_sha256": "1cf1038ebfded6c68ee21becaa214730c772a1e96665eb7a52e8e22b693ae682",
+  "crop_provenance_reference": "019fd455-ab2c-71e3-bde0-6e1474ad0e97/shaperoom-icon-atlas/crop-provenance.json",
+  "crop_provenance_sha256": "a1991d9d791b4d95f0d7f1cb538c3e8b870a5f32683967de9e355d5893a86198",
+  "prompt_sha256": "4de9cc5707c0512be05ff5eac8b9cbab09895f0919275dda0f97ac87f6a0e4a9",
+  "prompt_summary": "Original warm organic ShapeRoom icon family with no text, brands, people, maps, reference product, or source media.",
+  "no_reference_input": true,
+  "generation_timestamp": "2026-08-06T01:11:56Z",
+  "timestamp_basis": "staging atlas filesystem mtime; exact service-generation timestamp was not supplied",
+  "output_use_record": "OpenAI generated-output provenance recorded for project asset review",
+  "dark_mode_derivation": "paired dark alpha PNG derivatives were reviewed from the staged atlas"
+}
