@@ -47,12 +47,21 @@ public struct FixedRouteLocationAnchorProvider: RouteLocationAnchoring {
     public func resolveAnchor() async throws -> RouteLocationAnchor { anchor }
 }
 
+public enum RouteLocationAuthorizationStatus: Equatable, Sendable {
+    case notDetermined
+    case restricted
+    case denied
+    case authorized
+}
+
 /// Small injectable boundary around CLLocationManager. It owns one callback at a time and lets
 /// tests model authorization, overlap, cancellation, and failure without showing a prompt.
 @MainActor
 public protocol RouteLocationManagerBridging: AnyObject {
-    var locationServicesEnabled: Bool { get }
-    var isAuthorizedForCurrentLocation: Bool { get }
+    var authorizationStatus: RouteLocationAuthorizationStatus { get }
+    func requestWhenInUseAuthorization(
+        _ completion: @escaping (Result<RouteLocationAuthorizationStatus, RoutePlanningIssue>) -> Void
+    )
     func requestCurrentLocation(_ completion: @escaping (Result<GeographicPoint, RoutePlanningIssue>) -> Void)
     func cancelCurrentLocationRequest()
 }
@@ -60,7 +69,8 @@ public protocol RouteLocationManagerBridging: AnyObject {
 @MainActor
 public final class CoreLocationManagerBridge: NSObject, RouteLocationManagerBridging, @preconcurrency CLLocationManagerDelegate {
     private let manager: CLLocationManager
-    private var completion: ((Result<GeographicPoint, RoutePlanningIssue>) -> Void)?
+    private var authorizationCompletion: ((Result<RouteLocationAuthorizationStatus, RoutePlanningIssue>) -> Void)?
+    private var locationCompletion: ((Result<GeographicPoint, RoutePlanningIssue>) -> Void)?
 
     public init(manager: CLLocationManager = CLLocationManager()) {
         self.manager = manager
@@ -68,44 +78,82 @@ public final class CoreLocationManagerBridge: NSObject, RouteLocationManagerBrid
         self.manager.delegate = self
     }
 
-    public var locationServicesEnabled: Bool { CLLocationManager.locationServicesEnabled() }
-    public var isAuthorizedForCurrentLocation: Bool {
-        #if os(macOS)
-        return manager.authorizationStatus == .authorizedAlways
-        #else
-        manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
-        #endif
+    public var authorizationStatus: RouteLocationAuthorizationStatus {
+        switch manager.authorizationStatus {
+        case .notDetermined: .notDetermined
+        case .restricted: .restricted
+        case .denied: .denied
+        case .authorizedAlways, .authorizedWhenInUse: .authorized
+        @unknown default: .denied
+        }
+    }
+
+    public func requestWhenInUseAuthorization(
+        _ completion: @escaping (Result<RouteLocationAuthorizationStatus, RoutePlanningIssue>) -> Void
+    ) {
+        guard authorizationCompletion == nil, locationCompletion == nil else {
+            completion(.failure(.requestInProgress))
+            return
+        }
+        guard authorizationStatus == .notDetermined else {
+            completion(.success(authorizationStatus))
+            return
+        }
+        authorizationCompletion = completion
+        manager.requestWhenInUseAuthorization()
     }
 
     public func requestCurrentLocation(_ completion: @escaping (Result<GeographicPoint, RoutePlanningIssue>) -> Void) {
-        guard self.completion == nil else { completion(.failure(.requestInProgress)); return }
-        self.completion = completion
+        guard authorizationCompletion == nil, locationCompletion == nil else {
+            completion(.failure(.requestInProgress))
+            return
+        }
+        guard authorizationStatus == .authorized else {
+            completion(.failure(.locationUnavailable))
+            return
+        }
+        locationCompletion = completion
         manager.requestLocation()
     }
 
     public func cancelCurrentLocationRequest() {
         manager.stopUpdatingLocation()
-        finish(.failure(.locationUnavailable))
+        finishAuthorization(.failure(.locationUnavailable))
+        finishLocation(.failure(.locationUnavailable))
+    }
+
+    public func locationManagerDidChangeAuthorization(_: CLLocationManager) {
+        let status = authorizationStatus
+        guard status != .notDetermined else { return }
+        finishAuthorization(.success(status))
     }
 
     public func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last, location.horizontalAccuracy >= 0 else { return }
-        do { finish(.success(try GeographicPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude))) }
-        catch { finish(.failure(.locationUnavailable)) }
+        do { finishLocation(.success(try GeographicPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude))) }
+        catch { finishLocation(.failure(.locationUnavailable)) }
     }
 
-    public func locationManager(_: CLLocationManager, didFailWithError _: Error) { finish(.failure(.locationUnavailable)) }
+    public func locationManager(_: CLLocationManager, didFailWithError _: Error) {
+        finishLocation(.failure(.locationUnavailable))
+    }
 
-    private func finish(_ result: Result<GeographicPoint, RoutePlanningIssue>) {
-        let pending = completion
-        completion = nil
+    private func finishAuthorization(_ result: Result<RouteLocationAuthorizationStatus, RoutePlanningIssue>) {
+        let pending = authorizationCompletion
+        authorizationCompletion = nil
+        pending?(result)
+    }
+
+    private func finishLocation(_ result: Result<GeographicPoint, RoutePlanningIssue>) {
+        let pending = locationCompletion
+        locationCompletion = nil
         pending?(result)
     }
 }
 
-/// App-facing Core Location adapter. Permission presentation remains the app's responsibility;
-/// this adapter only returns an already-authorized one-shot location. Cancellation and overlap
-/// have one terminal result and always clear the stored continuation before it resumes.
+/// App-facing Core Location adapter. The caller presents its explanatory primer first; this
+/// adapter then requests When In Use authorization when needed and resumes with one location.
+/// Cancellation and overlap have one terminal result and clear stored callbacks before resuming.
 @MainActor
 public final class CurrentLocationAnchorProvider: RouteLocationAnchoring, @unchecked Sendable {
     private let bridge: any RouteLocationManagerBridging
@@ -118,7 +166,6 @@ public final class CurrentLocationAnchorProvider: RouteLocationAnchoring, @unche
     public init(bridge: any RouteLocationManagerBridging) { self.bridge = bridge }
 
     public func resolveAnchor() async throws -> RouteLocationAnchor {
-        guard bridge.locationServicesEnabled, bridge.isAuthorizedForCurrentLocation else { throw RoutePlanningIssue.locationUnavailable }
         guard continuation == nil else { throw RoutePlanningIssue.requestInProgress }
         return try await withTaskCancellationHandler(operation: {
             try Task.checkCancellation()
@@ -128,11 +175,42 @@ public final class CurrentLocationAnchorProvider: RouteLocationAnchoring, @unche
                     return
                 }
                 self.continuation = continuation
-                self.bridge.requestCurrentLocation { [weak self] result in self?.finish(result) }
+                self.beginAuthorizationOrLocationRequest()
             }
         }, onCancel: { [weak self] in
             Task { @MainActor in self?.cancelPendingRequest() }
         })
+    }
+
+    private func beginAuthorizationOrLocationRequest() {
+        switch bridge.authorizationStatus {
+        case .notDetermined:
+            bridge.requestWhenInUseAuthorization { [weak self] result in
+                self?.finishAuthorization(result)
+            }
+        case .authorized:
+            requestCurrentLocation()
+        case .restricted, .denied:
+            finish(.failure(.locationUnavailable))
+        }
+    }
+
+    private func finishAuthorization(
+        _ result: Result<RouteLocationAuthorizationStatus, RoutePlanningIssue>
+    ) {
+        switch result {
+        case .success(.authorized):
+            requestCurrentLocation()
+        case .success(.notDetermined), .success(.restricted), .success(.denied):
+            finish(.failure(.locationUnavailable))
+        case .failure(let issue):
+            finish(.failure(issue))
+        }
+    }
+
+    private func requestCurrentLocation() {
+        guard continuation != nil else { return }
+        bridge.requestCurrentLocation { [weak self] result in self?.finish(result) }
     }
 
     private func cancelPendingRequest() {

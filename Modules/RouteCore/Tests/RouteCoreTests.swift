@@ -50,6 +50,58 @@ final class RouteCoreTests: XCTestCase {
         XCTAssertTrue(didCancel)
     }
 
+    func testAnchorRequestsAuthorizationBeforeLocation() async throws {
+        let fake = await MainActor.run {
+            FakeLocationBridge(authorizationStatus: .notDetermined)
+        }
+        let provider = await MainActor.run { CurrentLocationAnchorProvider(bridge: fake) }
+        let request = Task { try await provider.resolveAnchor() }
+        await Task.yield()
+
+        let initialState = await MainActor.run {
+            (fake.authorizationRequestCount, fake.locationRequestCount)
+        }
+        XCTAssertEqual(initialState.0, 1)
+        XCTAssertEqual(initialState.1, 0)
+
+        await MainActor.run { fake.completeAuthorization(.authorized) }
+        await Task.yield()
+        let locationRequestCount = await MainActor.run { fake.locationRequestCount }
+        XCTAssertEqual(locationRequestCount, 1)
+
+        let point = try GeographicPoint(latitude: 37.5665, longitude: 126.9780)
+        await MainActor.run { fake.completeLocation(.success(point)) }
+        let resolved = try await request.value
+        XCTAssertEqual(resolved, RouteLocationAnchor(source: .currentLocation, coordinate: point))
+    }
+
+    func testAnchorFailsAfterAuthorizationIsDenied() async throws {
+        let fake = await MainActor.run {
+            FakeLocationBridge(authorizationStatus: .notDetermined)
+        }
+        let provider = await MainActor.run { CurrentLocationAnchorProvider(bridge: fake) }
+        let request = Task { try await provider.resolveAnchor() }
+        await Task.yield()
+        await MainActor.run { fake.completeAuthorization(.denied) }
+
+        do {
+            _ = try await request.value
+            XCTFail("denied authorization must not resolve a location")
+        } catch let issue as RoutePlanningIssue {
+            XCTAssertEqual(issue, .locationUnavailable)
+        }
+        let locationRequestCount = await MainActor.run { fake.locationRequestCount }
+        XCTAssertEqual(locationRequestCount, 0)
+
+        await MainActor.run { fake.authorizationStatus = .authorized }
+        let retry = Task { try await provider.resolveAnchor() }
+        await Task.yield()
+        let point = try GeographicPoint(latitude: 37.5, longitude: 127.0)
+        await MainActor.run { fake.completeLocation(.success(point)) }
+        let retriedAnchor = try await retry.value
+        XCTAssertEqual(retriedAnchor.coordinate, point)
+    }
+
     func testMapKitSeamReturnsExplicitUnavailableAndNeverSyntheticFallback() async throws {
         let fixture = try await DemoRouteFixture.heart()
         let unavailable = MapKitRouteProvider(legProvider: FailingLegProvider())
@@ -173,13 +225,55 @@ final class RouteCoreTests: XCTestCase {
 
 @MainActor
 private final class FakeLocationBridge: RouteLocationManagerBridging {
-    var locationServicesEnabled = true
-    var isAuthorizedForCurrentLocation = true
-    private var completion: ((Result<GeographicPoint, RoutePlanningIssue>) -> Void)?
+    var authorizationStatus: RouteLocationAuthorizationStatus
+    private var authorizationCompletion: ((Result<RouteLocationAuthorizationStatus, RoutePlanningIssue>) -> Void)?
+    private var locationCompletion: ((Result<GeographicPoint, RoutePlanningIssue>) -> Void)?
     private(set) var didCancel = false
-    func requestCurrentLocation(_ completion: @escaping (Result<GeographicPoint, RoutePlanningIssue>) -> Void) { self.completion = completion }
-    func cancelCurrentLocationRequest() { didCancel = true; let pending = completion; completion = nil; pending?(.failure(.locationUnavailable)) }
-    func complete(_ result: Result<GeographicPoint, RoutePlanningIssue>) { let pending = completion; completion = nil; pending?(result) }
+    private(set) var authorizationRequestCount = 0
+    private(set) var locationRequestCount = 0
+
+    init(authorizationStatus: RouteLocationAuthorizationStatus = .authorized) {
+        self.authorizationStatus = authorizationStatus
+    }
+
+    func requestWhenInUseAuthorization(
+        _ completion: @escaping (Result<RouteLocationAuthorizationStatus, RoutePlanningIssue>) -> Void
+    ) {
+        authorizationRequestCount += 1
+        authorizationCompletion = completion
+    }
+
+    func requestCurrentLocation(_ completion: @escaping (Result<GeographicPoint, RoutePlanningIssue>) -> Void) {
+        locationRequestCount += 1
+        locationCompletion = completion
+    }
+
+    func cancelCurrentLocationRequest() {
+        didCancel = true
+        let pendingAuthorization = authorizationCompletion
+        authorizationCompletion = nil
+        pendingAuthorization?(.failure(.locationUnavailable))
+        let pendingLocation = locationCompletion
+        locationCompletion = nil
+        pendingLocation?(.failure(.locationUnavailable))
+    }
+
+    func completeAuthorization(_ status: RouteLocationAuthorizationStatus) {
+        authorizationStatus = status
+        let pending = authorizationCompletion
+        authorizationCompletion = nil
+        pending?(.success(status))
+    }
+
+    func completeLocation(_ result: Result<GeographicPoint, RoutePlanningIssue>) {
+        let pending = locationCompletion
+        locationCompletion = nil
+        pending?(result)
+    }
+
+    func complete(_ result: Result<GeographicPoint, RoutePlanningIssue>) {
+        completeLocation(result)
+    }
 }
 
 private struct FailingLegProvider: WalkingRouteLegProviding {

@@ -40,6 +40,29 @@ final class FeatureCreateTests: XCTestCase {
         XCTAssertEqual(model.routeDistancePreference.minimumDistanceMeters, 3_000)
         XCTAssertEqual(model.routeDistancePreference.maximumDistanceMeters, 5_000)
     }
+
+    @MainActor
+    func testCurrentLocationUpdatesCreateAnchorAndMapCenter() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("create-location-\(UUID())", isDirectory: true)
+        let point = try GeographicPoint(latitude: 37.5665, longitude: 126.9780)
+        let model = CreateViewModel(
+            projects: LocalRouteProjectRepository(
+                profileScope: RouteProjectProfileScope(),
+                storageDirectory: directory
+            ),
+            quota: ProjectQuotaLedger(),
+            locationAnchorProvider: FixedRouteLocationAnchorProvider(
+                anchor: RouteLocationAnchor(source: .currentLocation, coordinate: point)
+            )
+        )
+
+        await model.locateCurrentPosition()
+
+        XCTAssertEqual(model.currentLocationAnchor?.coordinate, point)
+        XCTAssertEqual(model.mapCenter, point)
+        XCTAssertEqual(model.locationSource, .current)
+        XCTAssertFalse(model.isLocating)
+    }
 }
 
 private struct DeterministicTestRoutePlanner: MapRoutePlanning {

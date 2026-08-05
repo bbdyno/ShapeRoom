@@ -69,15 +69,18 @@ public final class CreateViewModel {
     private let projects: any RouteProjectRepository
     private let quota: ProjectQuotaLedger
     private let routePlanner: any MapRoutePlanning
+    private let locationAnchorProvider: any RouteLocationAnchoring
 
     public init(
         projects: any RouteProjectRepository,
         quota: ProjectQuotaLedger,
-        routePlanner: any MapRoutePlanning = MapKitRouteProvider()
+        routePlanner: any MapRoutePlanning = MapKitRouteProvider(),
+        locationAnchorProvider: (any RouteLocationAnchoring)? = nil
     ) {
         self.projects = projects
         self.quota = quota
         self.routePlanner = routePlanner
+        self.locationAnchorProvider = locationAnchorProvider ?? CurrentLocationAnchorProvider()
     }
 
     public func chooseInput(_ input: CreateInput, proGranted: Bool) -> Bool {
@@ -166,7 +169,7 @@ public final class CreateViewModel {
         isLocating = true
         defer { isLocating = false }
         do {
-            let anchor = try await CurrentLocationAnchorProvider().resolveAnchor()
+            let anchor = try await locationAnchorProvider.resolveAnchor()
             currentLocationAnchor = anchor
             mapCenter = anchor.coordinate
             locationSource = .current
