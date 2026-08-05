@@ -1,12 +1,35 @@
 import XCTest
 @testable import AppCore
+import Domain
 
-@MainActor final class AppCoreTests: XCTestCase {
-    func testTabOrderAndReselectClearsRoute() {
-        XCTAssertEqual(AppTab.allCases, [.create, .run, .rooms, .profile])
-        let coordinator = AppCoordinator(); coordinator.launchDemo(); coordinator.select(.run)
-        XCTAssertNil(coordinator.navigation.activeRoute)
+final class AppCoreTests: XCTestCase {
+    @MainActor
+    func testExactFourTabsAndReselectClearsResultDestination() {
+        XCTAssertEqual(AppTab.allCases, [.create, .rooms, .results, .me])
+        let coordinator = AppCoordinator()
+        coordinator.showLocalResult(UUID())
+        XCTAssertEqual(coordinator.navigation.selectedTab, .results)
+        coordinator.select(.results)
+        XCTAssertNil(coordinator.navigation.resultDestination)
     }
-    func testModalPriorityKeepsSafetyOverPaywall() { let coordinator = AppCoordinator(); coordinator.present(.paywall); coordinator.present(.safety); coordinator.present(.hint); XCTAssertEqual(coordinator.modal, .safety) }
-    func testKoreanAndEnglishLocalizationBoundary() { XCTAssertEqual(SRStrings.text("retry", locale: "en"), "Retry"); XCTAssertEqual(SRStrings.text("retry", locale: "ko"), "다시 시도"); XCTAssertEqual(SRStrings.text("demo.start", locale: "ko"), "데모 시작") }
+
+    @MainActor
+    func testRunIsIndependentPresentation() {
+        let coordinator = AppCoordinator()
+        let project = RouteProjectID()
+        coordinator.presentRun(for: project, origin: .create)
+        XCTAssertEqual(coordinator.runPresentation?.projectID, project)
+        XCTAssertEqual(coordinator.navigation.selectedTab, .create)
+        coordinator.dismissRun()
+        XCTAssertNil(coordinator.runPresentation)
+    }
+
+    @MainActor
+    func testModalPriorityPrefersSafety() {
+        let coordinator = AppCoordinator()
+        coordinator.present(.paywall)
+        coordinator.present(.safety)
+        coordinator.present(.hint)
+        XCTAssertEqual(coordinator.modal, .safety)
+    }
 }

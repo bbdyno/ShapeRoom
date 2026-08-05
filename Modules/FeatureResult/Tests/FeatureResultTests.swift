@@ -1,7 +1,14 @@
 import XCTest
 @testable import FeatureResult
-import AppCore
+import Domain
 
 final class FeatureResultTests: XCTestCase {
-    func testDemoResultIsNormalizedAndNotLive() { let result = ResultDisplayModel(distanceMeters: 1_020, durationSeconds: 720, normalizedOnly: true, isDemo: true); XCTAssertTrue(result.normalizedOnly); XCTAssertTrue(result.isDemo) }
+    @MainActor
+    func testManualEntryIsLocalOnly() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("results-\(UUID()).json")
+        let model = ResultTimelineViewModel(repository: FileLocalResultTimelineRepository(fileURL: url))
+        let entry = await model.append(projectID: RouteProjectID(), distanceMeters: 1_000, durationSeconds: 600, isManual: true)
+        XCTAssertEqual(entry?.normalizedArtworkAvailable, false)
+        XCTAssertEqual(model.entries.count, 1)
+    }
 }

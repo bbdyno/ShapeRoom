@@ -18,13 +18,14 @@ let modules: [(name: String, dependencies: [TargetDependency])] = [
     ("PurchaseKit", [.target(name: "Domain")]),
     ("AfterpaceBridge", [.target(name: "Domain"), .target(name: "PrivacyKit")]),
     ("MemberData", []),
+    ("FeatureOnboarding", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "MemberData")]),
     ("FeatureAccount", [.target(name: "MemberData"), .target(name: "DesignSystem")]),
     ("FeatureCreate", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "ShapeIntelligence"), .target(name: "RouteCore"), .target(name: "PurchaseKit"), .target(name: "ShareKit")]),
     ("FeatureRun", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RouteCore"), .target(name: "WorkoutImportKit"), .target(name: "CompletionMatchingKit"), .target(name: "RouteGuidanceKit"), .target(name: "WorkoutFileImportKit"), .target(name: "PublishedResultKit"), .target(name: "PrivacyKit"), .target(name: "ShareKit"), .target(name: "RoomData")]),
     ("FeatureRooms", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RoomData"), .target(name: "PublishedResultKit"), .target(name: "PurchaseKit"), .target(name: "ShareKit")]),
     ("FeatureResult", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RoomData"), .target(name: "CompletionMatchingKit"), .target(name: "PublishedResultKit"), .target(name: "PurchaseKit"), .target(name: "ShareKit"), .target(name: "AfterpaceBridge")]),
     ("FeaturePaywall", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "PurchaseKit")]),
-    ("FeatureProfile", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "PurchaseKit"), .target(name: "AfterpaceBridge"), .target(name: "MemberData"), .target(name: "FeatureAccount")])
+    ("FeatureProfile", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "PrivacyKit"), .target(name: "PurchaseKit"), .target(name: "AfterpaceBridge"), .target(name: "MemberData")])
 ]
 
 let moduleTargets = modules.flatMap { module in
@@ -66,6 +67,11 @@ let appTarget = Target.target(
         "NSPhotoLibraryUsageDescription": "ShapeRoom uses a selected image to recognize a shape for course creation.",
         "NSHealthShareUsageDescription": "ShapeRoom can read workout data you choose to connect to a run.",
         "CKSharingSupported": true,
+        "UIAppFonts": [
+            "App/Resources/Fonts/GowunBatang-Regular.ttf",
+            "App/Resources/Fonts/GowunBatang-Bold.ttf",
+            "App/Resources/Fonts/NotoSansKR-wght.ttf"
+        ],
         "UIBackgroundModes": ["remote-notification"],
         "CFBundleURLTypes": [[
             "CFBundleTypeRole": "Editor",
@@ -76,13 +82,14 @@ let appTarget = Target.target(
     sources: ["App/**"],
     resources: ["Config/PrivacyInfo.xcprivacy", "App/Resources/**"],
     dependencies: [
+        .target(name: "FeatureOnboarding"),
         .target(name: "FeatureCreate"),
         .target(name: "FeatureRun"), .target(name: "FeatureRooms"),
         .target(name: "FeatureResult"), .target(name: "FeaturePaywall"),
         .target(name: "FeatureProfile"), .target(name: "CloudData"),
         .target(name: "RoomData"), .target(name: "PublishedResultKit"),
         .target(name: "Domain"), .target(name: "DesignSystem"),
-        .target(name: "MemberData"), .target(name: "FeatureAccount")
+        .target(name: "MemberData")
     ],
     settings: .settings(
         base: [

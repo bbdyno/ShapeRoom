@@ -1,10 +1,7 @@
 import CoreLocation
-import Foundation
 import MapKit
 import Observation
-import PhotosUI
 import SwiftUI
-import UIKit
 import AppCore
 import DesignSystem
 import Domain
@@ -14,1039 +11,1304 @@ import ShapeIntelligence
 
 public enum FeatureCreateBoundary { public static let isBootstrap = false }
 
-public enum CreateLocationSource: String, CaseIterable, Identifiable, Sendable {
-    case current, search, mapCenter, pin
-    public var id: String { rawValue }
-
-    fileprivate var routeSource: RouteLocationSource {
-        switch self {
-        case .current: .currentLocation
-        case .search: .searchResult
-        case .mapCenter: .mapCenter
-        case .pin: .droppedPin
-        }
-    }
+public enum CreateInput: String, CaseIterable, Sendable {
+    case template
+    case sketch
+    case text
+    case image
+    case multiline
 }
 
-public enum CreateProjectMode: String, CaseIterable, Identifiable, Sendable { case standard, precision; public var id: String { rawValue } }
-
-public enum CreateGenerationFailure: Equatable, Sendable {
-    case locationPermissionRequired
-    case searchFailed
-    case mapKitUnavailable
-    case noRoadRoute
-    case invalidRoadRoute
-
-    fileprivate var message: String {
-        switch self {
-        case .locationPermissionRequired:
-            SRStrings.localized("Current-location permission is needed. Allow it, or use Search, Map Center, or a Pin.", "현재 위치 권한이 필요합니다. 권한을 허용하거나 검색, 지도 중심, 핀을 사용하세요.")
-        case .searchFailed:
-            SRStrings.localized("We couldn't find that place in Apple Maps. Try a more specific area.", "Apple 지도에서 해당 장소를 찾지 못했습니다. 더 구체적인 지역을 검색하세요.")
-        case .mapKitUnavailable:
-            SRStrings.localized("MapKit Directions is unavailable. Check your connection and try again.", "MapKit 길찾기를 사용할 수 없습니다. 연결을 확인하고 다시 시도하세요.")
-        case .noRoadRoute:
-            SRStrings.localized("MapKit found no walking route matching this area. Move the center, search, or drop a pin.", "MapKit에서 이 지역에 맞는 도보 경로를 찾지 못했습니다. 지도 중심을 옮기거나 검색 또는 핀을 사용하세요.")
-        case .invalidRoadRoute:
-            SRStrings.localized("MapKit routes did not preserve the requested shape and distance. Try another nearby area.", "MapKit 경로가 요청한 모양과 거리를 유지하지 못했습니다. 가까운 다른 지역을 시도하세요.")
-        }
-    }
+public enum CreateLocationSource: String, CaseIterable, Sendable {
+    case current
+    case search
+    case mapCenter
+    case pin
 }
 
-public struct GeneratedRoute: Equatable, Sendable {
-    public let candidate: RouteCandidate
-    public let display: RouteDisplayModel
-    public init(candidate: RouteCandidate, display: RouteDisplayModel) { self.candidate = candidate; self.display = display }
+public enum CreateState: Equatable, Sendable {
+    case draft
+    case generating
+    case candidates
+    case selected
+    case noCandidate
+    case persistenceFailure
+    case quotaRecoveryNeeded
 }
 
-public protocol RouteExperienceProviding: Sendable {
-    func generateCandidates(anchor: RouteLocationAnchor, shapeSpec: ShapeSpec, shapeLabel: String, mode: CreateProjectMode, candidateLimit: Int) async throws -> [GeneratedRoute]
+public enum CreateDistanceSelection: String, Equatable, Sendable {
+    case preset
+    case range
 }
 
-/// Production route boundary. The only geographic output comes from MapKit walking legs; shape
-/// intelligence supplies a normalized template, never coordinates.
-public struct MapKitRouteExperience: RouteExperienceProviding {
-    public init() {}
-
-    public func generateCandidates(anchor: RouteLocationAnchor, shapeSpec: ShapeSpec, shapeLabel: String, mode: CreateProjectMode, candidateLimit: Int) async throws -> [GeneratedRoute] {
-        let request = try RouteGenerationRequest(shapeSpec: shapeSpec, mode: mode == .standard ? .standard : .enhanced, candidateLimit: candidateLimit)
-        let context = try RoutePlanningContext(anchor: anchor, targetDistanceMeters: mode == .standard ? 3_000 : 5_000)
-        let routes = try await MapKitRouteProvider().generate(request, context: context)
-        guard routes.count == candidateLimit else { throw RoutePlanningIssue.noCandidate }
-        return routes.enumerated().map { offset, candidate in
-            GeneratedRoute(candidate: candidate, display: RouteDisplayModel(id: candidate.id.rawValue, titleKey: "\(shapeLabel) walking route \(offset + 1)", distanceMeters: candidate.estimatedDistanceMeters, shapeScore: Int(candidate.score.rounded()), isDemo: false))
-        }
-    }
-}
-
-/// Explicit offline fallback for Demo Mode only. It is never selected automatically after a
-/// MapKit failure, so a demo candidate cannot be mistaken for a road-valid course.
-public struct DemoRouteExperience: RouteExperienceProviding {
-    public init() {}
-
-    public func generateCandidates(anchor: RouteLocationAnchor, shapeSpec: ShapeSpec, shapeLabel: String, mode: CreateProjectMode, candidateLimit: Int) async throws -> [GeneratedRoute] {
-        let request = try RouteGenerationRequest(shapeSpec: shapeSpec, mode: mode == .standard ? .standard : .enhanced, candidateLimit: candidateLimit)
-        let context = try RoutePlanningContext(anchor: anchor, targetDistanceMeters: mode == .standard ? 3_000 : 5_000)
-        return try await SyntheticRouteProvider(context: context).generate(request).enumerated().map { index, candidate in
-            GeneratedRoute(candidate: candidate, display: RouteDisplayModel(id: candidate.id.rawValue, titleKey: index == 0 ? "\(shapeLabel) demo loop" : "\(shapeLabel) demo \(index + 1)", distanceMeters: candidate.estimatedDistanceMeters, shapeScore: Int(candidate.score.rounded()), isDemo: true))
-        }
-    }
-}
-
-public struct RouteProject: Codable, Identifiable, Equatable, Sendable {
-    public let id: UUID
-    public let title: String
-    public let distanceMeters: Double
-    public let isPrecision: Bool
-    /// True only for the explicitly selected deterministic offline demo.
-    /// Older local project files decode this optional field as a road-route project.
-    public let isOfflineDemo: Bool?
-    /// Raw geographic geometry is stored in the local project file only and is never part of a room capsule.
-    public let routeCandidate: RouteCandidate?
-    public init(candidate: RouteDisplayModel, routeCandidate: RouteCandidate, isPrecision: Bool) {
-        id = candidate.id; title = candidate.titleKey; distanceMeters = candidate.distanceMeters; self.isPrecision = isPrecision; isOfflineDemo = candidate.isDemo; self.routeCandidate = routeCandidate
-    }
-}
-
-public actor RouteProjectRepository {
-    private let fileURL: URL
-    public init(fileURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("ShapeRoom/projects.json")) { self.fileURL = fileURL }
-    public func projects() -> [RouteProject] { (try? JSONDecoder().decode([RouteProject].self, from: Data(contentsOf: fileURL))) ?? [] }
-    /// Idempotent local persistence completes before quota consumption.
-    public func save(_ project: RouteProject) throws {
-        var values = projects()
-        if !values.contains(where: { $0.id == project.id }) {
-            values.append(project)
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(values).write(to: fileURL, options: .atomic)
-        }
-    }
-}
-
-@MainActor @Observable
+@MainActor
+@Observable
 public final class CreateViewModel {
-    public enum Phase: Equatable, Sendable { case draft, generating, candidates([RouteDisplayModel]), selected(RouteDisplayModel), quotaExceeded(CreateProjectMode), error(CreateGenerationFailure) }
-
+    public var selectedTemplate: ShapeTemplate = .heart {
+        didSet { if oldValue != selectedTemplate { invalidatePreview() } }
+    }
+    public var selectedInput: CreateInput = .template
     public var locationSource: CreateLocationSource = .mapCenter
-    public var mode: CreateProjectMode = .standard
-    public var shapeTemplate: ShapeTemplate = .heart
-    public var naturalLanguageInput = ""
-    public private(set) var intentHint: String?
-    public private(set) var inputStatus: String?
-    public private(set) var mapCenter = CLLocationCoordinate2D(latitude: 37.5665, longitude: 126.9780)
-    public private(set) var selectedSearchAnchor: RouteLocationAnchor?
+    public var selectedMode: RouteGenerationMode = .standard
+    public var textInput = ""
+    public private(set) var distanceSelection: CreateDistanceSelection = .preset
+    public private(set) var distanceMeters = 1_000.0
+    public private(set) var minimumDistanceMeters = 3_000.0
+    public private(set) var maximumDistanceMeters = 5_000.0
+    public private(set) var mapCenter = try! GeographicPoint(latitude: 37.5665, longitude: 126.9780)
+    public private(set) var currentLocationAnchor: RouteLocationAnchor?
+    public private(set) var searchedAnchor: RouteLocationAnchor?
     public private(set) var droppedPinAnchor: RouteLocationAnchor?
-    public private(set) var phase: Phase = .draft
-    public private(set) var standardRemaining = 4
-    public private(set) var precisionRemaining = 1
-    public private(set) var isUsingOfflineDemo = false
-    public private(set) var lastPersistedProject: RouteProject?
-    public private(set) var routeOverlays: [RouteCandidate] = []
-    public private(set) var isFollowingReceivedRoute = false
-    public var isPro: Bool { purchaseState == .pro }
+    public private(set) var isLocating = false
+    public private(set) var state: CreateState = .draft
+    public private(set) var candidates: [RouteCandidate] = []
+    public private(set) var selectedCandidate: RouteCandidate?
+    public private(set) var persistedProject: RouteProject?
+    public private(set) var message: String?
 
-    private let productionRoutes: any RouteExperienceProviding
-    private let demoRoutes: any RouteExperienceProviding
-    private let quotaLedger: ProjectQuotaLedger
-    private let projects: RouteProjectRepository
-    public private(set) var purchaseState: PurchaseState
-    private let purchaseProvider: (any PurchaseProviding)?
-    private var generatedCandidates: [UUID: RouteCandidate] = [:]
-    private var customShapeSpec: ShapeSpec?
-    private var lastAnchor: RouteLocationAnchor?
-    private var lastShapeSpec: ShapeSpec?
+    private let projects: any RouteProjectRepository
+    private let quota: ProjectQuotaLedger
+    private let routePlanner: any MapRoutePlanning
 
     public init(
-        productionRoutes: any RouteExperienceProviding = MapKitRouteExperience(),
-        demoRoutes: any RouteExperienceProviding = DemoRouteExperience(),
-        quotaLedger: ProjectQuotaLedger = ProjectQuotaLedger(),
-        projects: RouteProjectRepository = RouteProjectRepository(),
-        purchaseState: PurchaseState = .free,
-        purchaseProvider: (any PurchaseProviding)? = nil,
-        receivedCapsule: RouteCapsule? = nil
+        projects: any RouteProjectRepository,
+        quota: ProjectQuotaLedger,
+        routePlanner: any MapRoutePlanning = MapKitRouteProvider()
     ) {
-        self.productionRoutes = productionRoutes
-        self.demoRoutes = demoRoutes
-        self.quotaLedger = quotaLedger
         self.projects = projects
-        self.purchaseState = purchaseState
-        self.purchaseProvider = purchaseProvider
-        if let receivedCapsule {
-            customShapeSpec = try? ShapeSpec(id: receivedCapsule.shapeID, template: nil, origin: .intent, normalizedPath: receivedCapsule.normalizedPath)
-            isFollowingReceivedRoute = customShapeSpec != nil
-            inputStatus = SRStrings.localized("Received room route loaded. Choose where you want to follow it; received Follow does not use project quota.", "받은 룸 코스를 불러왔습니다. 따라갈 위치를 선택하세요. 받은 코스 Follow는 프로젝트 할당량을 사용하지 않습니다.")
+        self.quota = quota
+        self.routePlanner = routePlanner
+    }
+
+    public func chooseInput(_ input: CreateInput, proGranted: Bool) -> Bool {
+        guard input == .template || input == .sketch || proGranted else {
+            message = "This input is available with Pro. You can still create a template route for free."
+            return false
         }
+        selectedInput = input
+        return true
+    }
+
+    public var routeDistancePreference: RouteDistancePreference {
+        switch distanceSelection {
+        case .preset:
+            return try! RouteDistancePreference(targetDistanceMeters: distanceMeters, toleranceFraction: 0.20)
+        case .range:
+            return try! RouteDistancePreference(
+                minimumDistanceMeters: minimumDistanceMeters,
+                maximumDistanceMeters: maximumDistanceMeters
+            )
+        }
+    }
+
+    public func selectDistancePreset(_ meters: Double) {
+        guard [1_000.0, 3_000.0, 5_000.0, 10_000.0].contains(meters) else { return }
+        distanceSelection = .preset
+        distanceMeters = meters
+        invalidatePreview()
+    }
+
+    public func selectDistanceRange(minimum: Double, maximum: Double) {
+        guard minimum.isFinite, maximum.isFinite,
+              (500...49_500).contains(minimum),
+              (1_000...50_000).contains(maximum),
+              maximum - minimum >= 500 else { return }
+        distanceSelection = .range
+        minimumDistanceMeters = minimum
+        maximumDistanceMeters = maximum
+        invalidatePreview()
+    }
+
+    public func adjustMinimumDistance(by delta: Double) {
+        selectDistanceRange(
+            minimum: min(max(500, minimumDistanceMeters + delta), maximumDistanceMeters - 500),
+            maximum: maximumDistanceMeters
+        )
+    }
+
+    public func adjustMaximumDistance(by delta: Double) {
+        selectDistanceRange(
+            minimum: minimumDistanceMeters,
+            maximum: max(min(50_000, maximumDistanceMeters + delta), minimumDistanceMeters + 500)
+        )
     }
 
     public func updateMapCenter(_ coordinate: CLLocationCoordinate2D) {
-        guard CLLocationCoordinate2DIsValid(coordinate) else { return }
-        mapCenter = coordinate
-        if locationSource == .mapCenter { phase = .draft }
+        guard CLLocationCoordinate2DIsValid(coordinate),
+              let point = try? GeographicPoint(latitude: coordinate.latitude, longitude: coordinate.longitude) else {
+            return
+        }
+        mapCenter = point
     }
 
-    public func setDroppedPin(_ coordinate: CLLocationCoordinate2D) {
-        guard let point = try? GeographicPoint(latitude: coordinate.latitude, longitude: coordinate.longitude) else { return }
-        droppedPinAnchor = RouteLocationAnchor(source: .droppedPin, coordinate: point, label: "Pinned area")
-        mapCenter = coordinate
+    public func useMapCenter() {
+        locationSource = .mapCenter
+        invalidatePreview()
+        message = "Move the map until the route area is under the centre marker."
+    }
+
+    public func beginPinPlacement() {
         locationSource = .pin
-        phase = .draft
+        invalidatePreview()
+        message = "Tap the map to place the route start."
     }
 
-    public func searchForAnchor(query: String) async {
+    public func useSavedCurrentLocation() {
+        guard let currentLocationAnchor else { return }
+        locationSource = .current
+        mapCenter = currentLocationAnchor.coordinate
+        invalidatePreview()
+        message = "Map centred on your current location."
+    }
+
+    public func locateCurrentPosition() async {
+        guard !isLocating else { return }
+        isLocating = true
+        defer { isLocating = false }
+        do {
+            let anchor = try await CurrentLocationAnchorProvider().resolveAnchor()
+            currentLocationAnchor = anchor
+            mapCenter = anchor.coordinate
+            locationSource = .current
+            invalidatePreview()
+            message = "Map centred on your current location."
+        } catch {
+            message = "Current location is unavailable. Allow location access in Settings, or use map centre, search, or a pin."
+        }
+    }
+
+    public func dropPin(_ coordinate: CLLocationCoordinate2D) {
+        guard CLLocationCoordinate2DIsValid(coordinate),
+              let point = try? GeographicPoint(latitude: coordinate.latitude, longitude: coordinate.longitude) else {
+            return
+        }
+        droppedPinAnchor = RouteLocationAnchor(source: .droppedPin, coordinate: point, label: "Pinned start")
+        mapCenter = point
+        locationSource = .pin
+        invalidatePreview()
+        message = "Pinned start placed."
+    }
+
+    public func searchForAnchor(_ query: String) async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = trimmed
         do {
             let response = try await MKLocalSearch(request: request).start()
             guard let item = response.mapItems.first,
-                  let point = try? GeographicPoint(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude) else {
-                phase = .error(.searchFailed)
+                  let point = try? GeographicPoint(
+                    latitude: item.placemark.coordinate.latitude,
+                    longitude: item.placemark.coordinate.longitude
+                  ) else {
+                message = "Apple Maps could not find that place. Try a neighborhood, park, or address."
                 return
             }
-            selectedSearchAnchor = RouteLocationAnchor(source: .searchResult, coordinate: point, label: item.name)
-            mapCenter = item.placemark.coordinate
+            searchedAnchor = RouteLocationAnchor(source: .searchResult, coordinate: point, label: item.name)
+            mapCenter = point
             locationSource = .search
-            phase = .draft
+            invalidatePreview()
+            message = item.name.map { "Map centered on \($0)." }
         } catch {
-            phase = .error(.searchFailed)
+            message = "Apple Maps search is unavailable right now. Move the map or drop a pin instead."
         }
     }
 
-    public func applyNaturalLanguageIntent() async {
+    public func generateLocalPreview() async {
+        state = .generating
+        message = nil
         do {
-            let (intent, provider) = try await interpretNaturalLanguageLocally()
-            if let template = intent.suggestedTemplate {
-                shapeTemplate = template
-                customShapeSpec = nil
-                isFollowingReceivedRoute = false
-                intentHint = SRStrings.localized("Suggested \(template.rawValue)", "추천 모양: \(template.rawValue)")
-                inputStatus = provider == .foundationModels
-                    ? SRStrings.localized("Interpreted on device with Apple Foundation Models.", "Apple Foundation Models로 기기 안에서 해석했습니다.")
-                    : SRStrings.localized("Interpreted locally without an external model.", "외부 모델 없이 로컬에서 해석했습니다.")
-            } else {
-                intentHint = SRStrings.localized("Choose a template to continue", "계속하려면 템플릿을 선택하세요")
-                inputStatus = SRStrings.localized("No supported shape was found in the local allow-list.", "로컬 지원 모양 목록에서 일치하는 모양을 찾지 못했습니다.")
-            }
+            let template = selectedTemplate
+            let shape = try DefaultShapeTemplateProvider().makeShape(TemplateShapeRequest(template: template))
+            let request = try RouteGenerationRequest(shapeSpec: shape, mode: selectedMode, candidateLimit: 1)
+            let context = try RoutePlanningContext(
+                anchor: try await routeAnchor(),
+                distancePreference: routeDistancePreference
+            )
+            let values = try await routePlanner.generate(request, context: context)
+            candidates = values
+            selectedCandidate = values.first
+            state = values.isEmpty ? .noCandidate : .selected
+            message = "Best nearby road match prepared. Review the shape before following it outdoors."
+        } catch let issue as RoutePlanningIssue {
+            candidates = []
+            state = .noCandidate
+            message = issue == .providerUnavailable
+                ? "Apple Maps walking directions are unavailable right now. Check your connection and try again."
+                : "No recognisable road shape was found after checking nearby rotations. Move the map or try a longer distance."
         } catch {
-            intentHint = SRStrings.localized("Intent is unavailable", "의도 해석을 사용할 수 없습니다")
+            candidates = []
+            state = .noCandidate
+            message = "Route generation stopped unexpectedly. Move the map or try again."
         }
     }
 
-    private func interpretNaturalLanguageLocally() async throws -> (ShapeIntent, ShapeIntentProviderKind) {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) {
-            if let intent = try? await FoundationModelsShapeIntentInterpreter().interpretLocally(text: naturalLanguageInput) {
-                return (intent, .foundationModels)
-            }
-        }
-        #endif
-        let intent = try await DeterministicShapeIntentInterpreter().interpretLocally(text: naturalLanguageInput)
-        return (intent, .deterministic)
+    public func select(_ candidate: RouteCandidate) {
+        selectedCandidate = candidate
+        state = .selected
     }
 
-    public func analyzePhoto(_ data: Data) {
-        guard isPro, let image = UIImage(data: data)?.cgImage else { inputStatus = SRStrings.localized("The selected image could not be read.", "선택한 이미지를 읽을 수 없습니다."); return }
+    /// The local project write precedes the idempotent quota event. A quota failure never deletes
+    /// the persisted project and never retries a consumption with a different identifier.
+    public func persistSelectedProject() async -> RouteProject? {
+        guard let selectedCandidate else { return nil }
         do {
-            let intent = try CoreMLVisionShapeIntentInterpreter().classify(image: image)
-            guard let template = intent.suggestedTemplate else { inputStatus = SRStrings.localized("No supported shape was found. Try a clearer silhouette.", "지원하는 모양을 찾지 못했습니다. 윤곽이 선명한 사진을 사용하세요."); return }
-            shapeTemplate = template
-            customShapeSpec = nil
-            isFollowingReceivedRoute = false
-            inputStatus = SRStrings.localized("Photo suggested \(template.rawValue).", "사진 추천 모양: \(template.rawValue)")
-        } catch { inputStatus = SRStrings.localized("On-device photo analysis is unavailable.", "온디바이스 사진 분석을 사용할 수 없습니다.") }
-    }
-
-    public func applyCanvas(points: [CGPoint]) {
-        guard isPro, points.count >= 2 else { inputStatus = SRStrings.localized("Draw a longer shape before using Canvas Finder.", "Canvas Finder를 사용하려면 모양을 더 길게 그리세요."); return }
-        do {
-            let input = SketchStrokeInput(points: points.map { RawCanvasPoint(x: $0.x, y: $0.y) })
-            let normalized = try DefaultSketchNormalizer().normalize([input])
-            customShapeSpec = try ShapeSpec(id: ShapeID(), template: nil, origin: .sketch, normalizedPath: normalized.normalizedPath)
-            isFollowingReceivedRoute = false
-            inputStatus = SRStrings.localized("Canvas Finder prepared a local custom shape.", "Canvas Finder가 로컬 사용자 모양을 준비했습니다.")
-            phase = .draft
-        } catch { inputStatus = SRStrings.localized("This sketch could not be normalized.", "이 스케치를 정규화할 수 없습니다.") }
-    }
-
-    public func resetCustomShape() { customShapeSpec = nil; isFollowingReceivedRoute = false }
-
-    public func useOfflineDemoFallback() {
-        isUsingOfflineDemo = true
-        phase = .draft
-    }
-
-    public func returnToRoadRoutes() {
-        isUsingOfflineDemo = false
-        phase = .draft
-    }
-
-    public func refreshEntitlements() async {
-        if let purchaseProvider {
-            let refreshed = await purchaseProvider.state()
-            if refreshed == .free || refreshed == .pro { purchaseState = refreshed }
-        }
-        let snapshot = await quotaLedger.snapshot(state: purchaseState)
-        standardRemaining = snapshot.standardRemaining
-        precisionRemaining = snapshot.precisionRemaining
-    }
-
-    public func generate() async {
-        phase = .generating
-        do {
-            try Task.checkCancellation()
-            await refreshEntitlements()
-            let snapshot = await quotaLedger.snapshot(state: purchaseState)
-            standardRemaining = snapshot.standardRemaining
-            precisionRemaining = snapshot.precisionRemaining
-            guard isFollowingReceivedRoute || mode != .standard || snapshot.standardRemaining > 0 else {
-                phase = .quotaExceeded(.standard)
-                return
-            }
-            guard isFollowingReceivedRoute || mode != .precision || snapshot.precisionRemaining > 0 else {
-                phase = .quotaExceeded(.precision)
-                return
-            }
-            let count = isFollowingReceivedRoute ? 1 : candidateLimit(for: purchaseState)
-            let anchor: RouteLocationAnchor
-            if isUsingOfflineDemo, locationSource == .current {
-                anchor = try RouteLocationAnchor(source: .mapCenter, coordinate: GeographicPoint(latitude: mapCenter.latitude, longitude: mapCenter.longitude), label: "Offline Demo anchor")
-            } else {
-                anchor = try await resolveAnchor()
-            }
-            let provider = isUsingOfflineDemo ? demoRoutes : productionRoutes
-            let shape = try customShapeSpec ?? DefaultShapeTemplateProvider().makeShape(TemplateShapeRequest(template: shapeTemplate))
-            let label = customShapeSpec == nil ? shapeTemplate.rawValue.capitalized : "Custom canvas"
-            let generated = try await provider.generateCandidates(anchor: anchor, shapeSpec: shape, shapeLabel: label, mode: mode, candidateLimit: count)
-            guard generated.count == count else { phase = .error(.noRoadRoute); return }
-            lastAnchor = anchor
-            lastShapeSpec = shape
-            generatedCandidates = Dictionary(uniqueKeysWithValues: generated.map { ($0.display.id, $0.candidate) })
-            routeOverlays = generated.map(\.candidate)
-            phase = .candidates(generated.map(\.display))
-        } catch is CancellationError {
-            phase = .draft
+            let shape = try DefaultShapeTemplateProvider().makeShape(TemplateShapeRequest(template: selectedTemplate))
+            let project = try RouteProject(shapeSpec: shape, selectedCandidate: selectedCandidate)
+            let persisted = try await projects.persist(project)
+            let consumed = await quota.consumeAfterSuccessfulPersistence(
+                selectedMode == .standard ? .standardProject : .precisionProject,
+                state: .free,
+                persistenceID: persisted.quotaConsumptionID.rawValue
+            )
+            persistedProject = project
+            state = consumed ? .selected : .quotaRecoveryNeeded
+            message = consumed
+                ? "Saved locally. Choose Run when you are ready to import or guide a completion."
+                : "Saved locally. Your quota needs reconciliation before another generated project."
+            return project
         } catch {
-            phase = .error(generationFailure(from: error))
+            state = .persistenceFailure
+            message = "The route was not saved. Your quota was not changed."
+            return nil
         }
     }
 
-    public func select(_ candidate: RouteDisplayModel) {
-        if let route = generatedCandidates[candidate.id] { routeOverlays = [route] }
-        phase = .selected(candidate)
-    }
-
-    public func forkSelectedCandidate() {
-        guard isPro, case .selected(let selected) = phase, let source = generatedCandidates[selected.id],
-              let fork = try? RouteCandidate(id: RouteID(), normalizedPath: source.normalizedPath, localPath: source.localPath, estimatedDistanceMeters: source.estimatedDistanceMeters, score: source.score) else { return }
-        generatedCandidates[fork.id.rawValue] = fork
-        routeOverlays.append(fork)
-        phase = .selected(RouteDisplayModel(id: fork.id.rawValue, titleKey: "\(selected.titleKey) — Fork", distanceMeters: selected.distanceMeters, shapeScore: selected.shapeScore, isDemo: selected.isDemo))
-    }
-
-    /// Regenerates a road-valid alternative from a locally transformed shape. The edit never
-    /// mutates the existing candidate or splices a straight line across the road network.
-    public func regenerateEditedSegment() async {
-        guard isPro, case .selected = phase, let anchor = lastAnchor, let shape = lastShapeSpec else { return }
-        phase = .generating
-        do {
-            let adjustedPath = try DefaultShapeTransformer().apply(ShapeTransform(rotationRadians: .pi / 24), to: shape.normalizedPath)
-            let adjustedShape = try ShapeSpec(id: ShapeID(), template: shape.template, origin: shape.origin, normalizedPath: adjustedPath)
-            let provider = isUsingOfflineDemo ? demoRoutes : productionRoutes
-            guard let generated = try await provider.generateCandidates(anchor: anchor, shapeSpec: adjustedShape, shapeLabel: "Edited segment", mode: mode, candidateLimit: 1).first else { phase = .error(.noRoadRoute); return }
-            lastShapeSpec = adjustedShape
-            generatedCandidates[generated.display.id] = generated.candidate
-            routeOverlays = [generated.candidate]
-            phase = .selected(generated.display)
-        } catch { phase = .error(generationFailure(from: error)) }
-    }
-
-    /// Quota changes only after the local project save succeeds, never while generating or cancelling.
-    public func persistSelectedProject() async -> Bool {
-        guard case .selected(let candidate) = phase else { return false }
-        guard let routeCandidate = generatedCandidates[candidate.id] else { return false }
-        let beforeSave = await quotaLedger.snapshot(state: purchaseState)
-        guard isFollowingReceivedRoute || (mode == .standard ? beforeSave.standardRemaining > 0 : beforeSave.precisionRemaining > 0) else {
-            phase = .quotaExceeded(mode)
-            return false
-        }
-        let project = RouteProject(candidate: candidate, routeCandidate: routeCandidate, isPrecision: mode == .precision)
-        do { try await projects.save(project) } catch { return false }
-        if isFollowingReceivedRoute {
-            lastPersistedProject = project
-            return true
-        }
-        let event: QuotaConsumption = mode == .standard ? .standardProject : .precisionProject
-        let persisted = await quotaLedger.consumeAfterSuccessfulPersistence(event, state: purchaseState, persistenceID: candidate.id)
-        let snapshot = await quotaLedger.snapshot(state: purchaseState)
-        standardRemaining = snapshot.standardRemaining
-        precisionRemaining = snapshot.precisionRemaining
-        lastPersistedProject = project
-        return persisted
-    }
-
-    public func cancel() { phase = .draft }
-
-    private func candidateLimit(for state: PurchaseState) -> Int {
-        guard state == .pro else { return 1 }
-        return mode == .precision ? 5 : 3
-    }
-
-    private func resolveAnchor() async throws -> RouteLocationAnchor {
+    private func routeAnchor() async throws -> RouteLocationAnchor {
         switch locationSource {
         case .current:
-            let anchor = try await CurrentLocationAnchorProvider().resolveAnchor()
-            mapCenter = CLLocationCoordinate2D(latitude: anchor.coordinate.latitude, longitude: anchor.coordinate.longitude)
-            return anchor
+            guard let currentLocationAnchor else { throw RoutePlanningIssue.locationUnavailable }
+            return currentLocationAnchor
         case .search:
-            guard let selectedSearchAnchor else { throw RoutePlanningIssue.locationUnavailable }
-            return selectedSearchAnchor
+            guard let searchedAnchor else { throw RoutePlanningIssue.locationUnavailable }
+            return searchedAnchor
         case .mapCenter:
-            return try RouteLocationAnchor(source: .mapCenter, coordinate: GeographicPoint(latitude: mapCenter.latitude, longitude: mapCenter.longitude), label: "Map center")
+            return RouteLocationAnchor(source: .mapCenter, coordinate: mapCenter, label: "Map center")
         case .pin:
             guard let droppedPinAnchor else { throw RoutePlanningIssue.locationUnavailable }
             return droppedPinAnchor
         }
     }
 
-    private func generationFailure(from error: Error) -> CreateGenerationFailure {
-        guard let issue = error as? RoutePlanningIssue else { return .mapKitUnavailable }
-        switch issue {
-        case .locationUnavailable: return .locationPermissionRequired
-        case .providerUnavailable: return .mapKitUnavailable
-        case .invalidCandidate: return .invalidRoadRoute
-        case .noCandidate, .invalidContext, .unsupportedCapability: return .noRoadRoute
-        }
+    private func invalidatePreview() {
+        candidates = []
+        selectedCandidate = nil
+        persistedProject = nil
+        state = .draft
     }
 }
+
+// MARK: - Map-first create experience
 
 public struct CreateHomeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var model: CreateViewModel
-    @State private var cameraPosition = MapCameraPosition.region(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 37.5665, longitude: 126.9780), span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)))
+    @State private var cameraPosition = MapCameraPosition.region(
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 37.5665, longitude: 126.9780),
+            span: MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
+        )
+    )
     @State private var searchQuery = ""
-    @State private var locationManager = CLLocationManager()
-    private let onDemoReady: () -> Void
+    @State private var isEditorExpanded = false
+    @State private var showsLocationPrimer = false
+
     private let onRequestPro: () -> Void
     private let onProjectReady: (RouteProject) -> Void
 
-    public init(receivedCapsule: RouteCapsule? = nil, onDemoReady: @escaping () -> Void, onRequestPro: @escaping () -> Void = {}, onProjectReady: @escaping (RouteProject) -> Void = { _ in }) {
-        if ProcessInfo.processInfo.arguments.contains("-SRDemoFixture") {
-            let processID = ProcessInfo.processInfo.processIdentifier
-            let ledger = ProjectQuotaLedger(namespace: "shaperoom.ui-demo.\(processID)")
-            let projectURL = FileManager.default.temporaryDirectory.appendingPathComponent("ShapeRoom-ui-demo-\(processID).json")
-            _model = State(initialValue: CreateViewModel(quotaLedger: ledger, projects: RouteProjectRepository(fileURL: projectURL), receivedCapsule: receivedCapsule))
-        } else {
-            _model = State(initialValue: CreateViewModel(purchaseProvider: StoreKitPurchaseProvider(), receivedCapsule: receivedCapsule))
-        }
-        self.onDemoReady = onDemoReady
+    public init(
+        projects: any RouteProjectRepository,
+        quota: ProjectQuotaLedger,
+        onRequestPro: @escaping () -> Void,
+        onProjectReady: @escaping (RouteProject) -> Void
+    ) {
+        _model = State(initialValue: CreateViewModel(projects: projects, quota: quota))
         self.onRequestPro = onRequestPro
         self.onProjectReady = onProjectReady
     }
 
     public var body: some View {
-        ZStack(alignment: .bottom) {
-            SRTokens.color(.backgroundCanvas, scheme: colorScheme).ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: SRTokens.spacing(.five)) {
-                    CreateHeader(isUsingOfflineDemo: model.isUsingOfflineDemo, isFollowingReceivedRoute: model.isFollowingReceivedRoute, demoFixtureAvailable: ProcessInfo.processInfo.arguments.contains("-SRDemoFixture"), useRoadRoutes: model.returnToRoadRoutes, useOfflineDemo: model.useOfflineDemoFallback)
-                    CreateMapSection(
-                        locationSource: binding(\CreateViewModel.locationSource),
-                        cameraPosition: $cameraPosition,
-                        searchQuery: $searchQuery,
-                        usesDemoFixture: model.isUsingOfflineDemo,
-                        pinCoordinate: model.droppedPinAnchor.map { CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) },
-                        routeCandidates: model.routeOverlays,
-                        requestLocationPermission: { locationManager.requestWhenInUseAuthorization() },
-                        search: { Task { await model.searchForAnchor(query: searchQuery) } },
-                        mapCenterChanged: model.updateMapCenter,
-                        pinDropped: model.setDroppedPin
-                    )
-                    CreatePhaseSection(phase: model.phase, select: model.select, useOfflineDemo: model.useOfflineDemoFallback, requestPro: onRequestPro)
-                    CreateShapeInputSection(
-                        template: binding(\CreateViewModel.shapeTemplate),
-                        naturalLanguageInput: binding(\CreateViewModel.naturalLanguageInput),
-                        intentHint: model.intentHint,
-                        inputStatus: model.inputStatus,
-                        isPro: model.isPro,
-                        applyIntent: { Task { await model.applyNaturalLanguageIntent() } },
-                        analyzePhoto: model.analyzePhoto,
-                        applyCanvas: model.applyCanvas,
-                        resetCustomShape: model.resetCustomShape,
-                        requestPro: onRequestPro
-                    )
-                    CreateModeSection(mode: binding(\CreateViewModel.mode), isPro: model.isPro, standardRemaining: model.standardRemaining, precisionRemaining: model.precisionRemaining, requestPro: onRequestPro)
-                    CreateAdvancedProSection(isPro: model.isPro, editSegment: { Task { await model.regenerateEditedSegment() } }, forkRoute: model.forkSelectedCandidate, requestPro: onRequestPro)
-                    CreateQuotaFooter(standardRemaining: model.standardRemaining, precisionRemaining: model.precisionRemaining)
+        ZStack {
+            MapFirstCanvas(
+                cameraPosition: $cameraPosition,
+                locationSource: model.locationSource,
+                pinCoordinate: coordinate(for: model.droppedPinAnchor),
+                candidates: model.candidates,
+                mapCenterChanged: model.updateMapCenter,
+                pinDropped: model.dropPin
+            )
+            .ignoresSafeArea(edges: .top)
+
+            VStack(spacing: SRTokens.spacing(.three)) {
+                MapFirstSearchBar(query: $searchQuery, search: search)
+                Spacer(minLength: SRTokens.spacing(.twelve))
+                if !isEditorExpanded {
+                    MapFirstSourceStatus(source: model.locationSource, hasPin: model.droppedPinAnchor != nil)
                 }
-                .padding(.horizontal, SRTokens.spacing(.four))
-                .padding(.top, SRTokens.spacing(.four))
-                .padding(.bottom, 112)
+                MapFirstComposer(
+                    selectedInput: model.selectedInput,
+                    selectedTemplate: $model.selectedTemplate,
+                    distanceSelection: model.distanceSelection,
+                    distanceMeters: model.distanceMeters,
+                    minimumDistanceMeters: model.minimumDistanceMeters,
+                    maximumDistanceMeters: model.maximumDistanceMeters,
+                    state: model.state,
+                    candidate: model.selectedCandidate,
+                    message: model.message,
+                    isExpanded: $isEditorExpanded,
+                    chooseInput: chooseInput,
+                    selectDistancePreset: model.selectDistancePreset,
+                    selectDistanceRange: { minimum, maximum in
+                        model.selectDistanceRange(minimum: minimum, maximum: maximum)
+                    },
+                    decreaseMinimumDistance: { model.adjustMinimumDistance(by: -500) },
+                    increaseMinimumDistance: { model.adjustMinimumDistance(by: 500) },
+                    decreaseMaximumDistance: { model.adjustMaximumDistance(by: -500) },
+                    increaseMaximumDistance: { model.adjustMaximumDistance(by: 500) },
+                    generate: generate,
+                    save: save
+                )
             }
-            primaryActionBar
-                .padding(.horizontal, SRTokens.spacing(.four))
-                .padding(.bottom, SRTokens.spacing(.three))
+            .padding(.horizontal, SRTokens.spacing(.three))
+            .padding(.top, SRTokens.spacing(.two))
+            .padding(.bottom, SRTokens.spacing(.three))
+
+            MapFirstToolRail(
+                selectedSource: model.locationSource,
+                isLocating: model.isLocating,
+                currentLocation: useCurrentLocation,
+                mapCenter: model.useMapCenter,
+                dropPin: model.beginPinPlacement
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(.top, SRTokens.spacing(.twelve) + SRTokens.spacing(.ten))
+            .padding(.trailing, SRTokens.spacing(.three))
+            .opacity(isEditorExpanded ? 0 : 1)
+            .allowsHitTesting(!isEditorExpanded)
+
+            if showsLocationPrimer {
+                MapFirstLocationPrimer(
+                    continueAction: locateAfterPrimer,
+                    cancelAction: { showsLocationPrimer = false }
+                )
+            }
         }
-            .task { await model.refreshEntitlements() }
-            .onChange(of: [model.mapCenter.latitude, model.mapCenter.longitude]) { _, values in
-                guard values.count == 2 else { return }
-                cameraPosition = .region(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: values[0], longitude: values[1]), span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)))
-            }
-            .onChange(of: model.routeOverlays) { _, routes in
-                guard let region = Self.region(fitting: routes.flatMap(\.localPath.points)) else { return }
-                cameraPosition = .region(region)
-            }
+        .background(SRTokens.color(.backgroundCanvas, scheme: colorScheme))
+        .accessibilityIdentifier("tab.create")
+        .onChange(of: model.candidates) { _, candidates in
+            guard let region = Self.region(fitting: candidates.flatMap(\.localPath.points)) else { return }
+            cameraPosition = .region(region)
+        }
     }
 
-    @ViewBuilder
-    private var primaryActionBar: some View {
-        SRFloatingActionBar {
-            switch model.phase {
-            case .draft:
-                SRButton(title: SRStrings.text("create.generate"), systemImage: "point.topleft.down.to.point.bottomright.curvepath", style: .primary, size: .large, accessibilityHint: "Generate MapKit walking route candidates") { Task { await model.generate() } }
-                    .accessibilityIdentifier("demo.choose")
-            case .generating:
-                SRButton(title: SRStrings.localized("Building road routes", "도로 경로 만드는 중"), systemImage: "map", style: .primary, size: .large, isLoading: true, isDisabled: true, accessibilityHint: "MapKit route generation is in progress", action: {})
-            case .candidates:
-                SRButton(title: SRStrings.localized("Choose a route above", "위에서 경로를 선택하세요"), systemImage: "hand.tap", style: .secondary, size: .large, isDisabled: true, accessibilityHint: "Select one route candidate", action: {})
-            case .selected:
-                SRButton(title: SRStrings.localized("Save and continue", "저장하고 계속"), systemImage: "figure.run", style: .primary, size: .large, accessibilityHint: "Save this local route project and continue") { Task { await saveAndContinue() } }
-                    .accessibilityIdentifier("demo.start")
-            case .quotaExceeded:
-                SRButton(title: SRStrings.localized("Compare Pro plans", "Pro 요금제 비교"), systemImage: "crown.fill", style: .primary, size: .large, accessibilityHint: "Open the Pro plan sheet", action: onRequestPro)
-                    .accessibilityIdentifier("create.quota-pro")
-            case .error:
-                SRButton(title: SRStrings.text("retry"), systemImage: "arrow.clockwise", style: .primary, size: .large, accessibilityHint: "Retry MapKit route generation") { Task { await model.generate() } }
-                    .accessibilityIdentifier("retry")
+    private func chooseInput(_ input: CreateInput) {
+        if !model.chooseInput(input, proGranted: false) { onRequestPro() }
+    }
+
+    private func search() {
+        Task {
+            await model.searchForAnchor(searchQuery)
+            focusMap(on: model.mapCenter, span: 0.02)
+        }
+    }
+
+    private func useCurrentLocation() {
+        if let anchor = model.currentLocationAnchor {
+            model.useSavedCurrentLocation()
+            focusMap(on: anchor.coordinate, span: 0.012)
+        } else {
+            showsLocationPrimer = true
+        }
+    }
+
+    private func locateAfterPrimer() {
+        showsLocationPrimer = false
+        Task {
+            await model.locateCurrentPosition()
+            guard let anchor = model.currentLocationAnchor else { return }
+            focusMap(on: anchor.coordinate, span: 0.012)
+        }
+    }
+
+    private func generate() {
+        isEditorExpanded = false
+        Task { await model.generateLocalPreview() }
+    }
+
+    private func save() {
+        Task {
+            if let project = await model.persistSelectedProject() {
+                onProjectReady(project)
             }
         }
     }
 
-    private func saveAndContinue() async {
-        guard await model.persistSelectedProject(), let project = model.lastPersistedProject else { return }
-        onProjectReady(project)
-        onDemoReady()
+    private func focusMap(on point: GeographicPoint, span: CLLocationDegrees) {
+        cameraPosition = .region(
+            MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude),
+                span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
+            )
+        )
     }
 
-    private func binding<Value>(_ keyPath: ReferenceWritableKeyPath<CreateViewModel, Value>) -> Binding<Value> {
-        Binding(get: { model[keyPath: keyPath] }, set: { model[keyPath: keyPath] = $0 })
+    private func coordinate(for anchor: RouteLocationAnchor?) -> CLLocationCoordinate2D? {
+        anchor.map { CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
     }
+
     private static func region(fitting points: [GeographicPoint]) -> MKCoordinateRegion? {
         guard !points.isEmpty else { return nil }
-        let latitudes = points.map(\.latitude), longitudes = points.map(\.longitude)
-        let minLat = latitudes.min()!, maxLat = latitudes.max()!, minLon = longitudes.min()!, maxLon = longitudes.max()!
-        return MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: (minLat + maxLat) / 2, longitude: (minLon + maxLon) / 2), span: MKCoordinateSpan(latitudeDelta: max(0.006, (maxLat - minLat) * 1.25), longitudeDelta: max(0.006, (maxLon - minLon) * 1.25)))
-    }
-}
-
-private struct CreateHeader: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let isUsingOfflineDemo: Bool
-    let isFollowingReceivedRoute: Bool
-    let demoFixtureAvailable: Bool
-    let useRoadRoutes: () -> Void
-    let useOfflineDemo: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SRTokens.spacing(.two)) {
-            HStack {
-                VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
-                    Text("CREATE / 01")
-                        .font(SRTokens.font(.badge))
-                        .foregroundStyle(SRTokens.color(.inkRoute, scheme: colorScheme))
-                    Text(SRStrings.text("create.title"))
-                        .font(SRTokens.font(.display))
-                        .foregroundStyle(SRTokens.color(.textPrimary, scheme: colorScheme))
-                        .accessibilityIdentifier("tab.create")
-                }
-                Spacer()
-                Image(systemName: "scribble.variable")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(SRTokens.color(.inkRouteSecondary, scheme: colorScheme))
-                    .accessibilityHidden(true)
-            }
-            Text(SRStrings.localized("Place the shape on a real walking network.", "모양을 실제 도보 경로 위에 놓으세요."))
-                .font(SRTokens.font(.body))
-                .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-            if isFollowingReceivedRoute {
-                Label(SRStrings.localized("Received room route · Follow is quota-free", "받은 룸 코스 · Follow 할당량 차감 없음"), systemImage: "person.3.sequence.fill")
-                    .font(SRTokens.font(.caption))
-                    .foregroundStyle(SRTokens.color(.inkRoute, scheme: colorScheme))
-            }
-            if isUsingOfflineDemo {
-                Label(SRStrings.localized("Offline Demo Mode — no MapKit route is being requested", "오프라인 데모 모드 — MapKit 경로를 요청하지 않습니다"), systemImage: "play.circle.fill")
-                    .font(SRTokens.font(.caption))
-                    .foregroundStyle(SRTokens.color(.semanticWarning, scheme: colorScheme))
-                SRChip(role: .action, title: SRStrings.localized("Use road routes", "도로 경로 사용"), systemImage: "map", isSelected: false, isDisabled: false, accessibilityHint: "Return to MapKit road routes", action: useRoadRoutes)
-                    .accessibilityIdentifier("create.use-road-routes")
-            } else if demoFixtureAvailable {
-                SRChip(role: .action, title: SRStrings.localized("Offline sample", "오프라인 샘플"), systemImage: "shippingbox", isSelected: false, isDisabled: false, accessibilityHint: "Use explicit deterministic sample data", action: useOfflineDemo)
-                    .accessibilityIdentifier("create.offline-demo")
-            }
+        let latitudes = points.map(\.latitude)
+        let longitudes = points.map(\.longitude)
+        guard let minimumLatitude = latitudes.min(), let maximumLatitude = latitudes.max(),
+              let minimumLongitude = longitudes.min(), let maximumLongitude = longitudes.max() else {
+            return nil
         }
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(
+                latitude: (minimumLatitude + maximumLatitude) / 2,
+                longitude: (minimumLongitude + maximumLongitude) / 2
+            ),
+            span: MKCoordinateSpan(
+                latitudeDelta: max(0.006, (maximumLatitude - minimumLatitude) * 1.35),
+                longitudeDelta: max(0.006, (maximumLongitude - minimumLongitude) * 1.35)
+            )
+        )
     }
 }
 
-private struct CreateMapSection: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Binding var locationSource: CreateLocationSource
+private struct MapFirstCanvas: View {
     @Binding var cameraPosition: MapCameraPosition
-    @Binding var searchQuery: String
-    let usesDemoFixture: Bool
+    let locationSource: CreateLocationSource
     let pinCoordinate: CLLocationCoordinate2D?
-    let routeCandidates: [RouteCandidate]
-    let requestLocationPermission: () -> Void
-    let search: () -> Void
+    let candidates: [RouteCandidate]
     let mapCenterChanged: (CLLocationCoordinate2D) -> Void
     let pinDropped: (CLLocationCoordinate2D) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
-            HStack {
-                Text(SRStrings.localized("Start area", "시작 지역"))
-                    .font(SRTokens.font(.title3))
-                    .accessibilityIdentifier("create.location-source")
-                Spacer()
-                Text(locationLabel)
-                    .font(SRTokens.font(.caption))
-                    .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: SRTokens.spacing(.two)) {
-                    ForEach(CreateLocationSource.allCases) { source in
-                        SRChip(role: .selectable, title: compactLabel(source), systemImage: icon(source), isSelected: locationSource == source, isDisabled: false, accessibilityHint: "Use this start area source") { locationSource = source }
-                            .accessibilityIdentifier("create.location-source.\(source.rawValue)")
-                    }
-                }
-            }
-            if locationSource == .search {
-                HStack(alignment: .bottom, spacing: SRTokens.spacing(.two)) {
-                    SRTextInput(title: SRStrings.localized("Find a place", "장소 찾기"), placeholder: SRStrings.localized("Neighborhood, park, or address", "동네, 공원 또는 주소"), systemImage: "magnifyingglass", text: $searchQuery)
-                        .accessibilityIdentifier("create.search-field")
-                    SRButton(title: SRStrings.localized("Search", "검색"), systemImage: "arrow.right", style: .secondary, accessibilityHint: "Search this place in Apple Maps", action: search)
-                        .frame(width: 116)
-                        .accessibilityIdentifier("create.search")
-                }
-            }
-            if locationSource == .current {
-                SRCard(variant: .privacy, isTappable: false, accessibilityLabel: SRStrings.localized("Location permission primer", "위치 권한 안내")) {
-                    VStack(alignment: .leading, spacing: SRTokens.spacing(.two)) {
-                        Label(SRStrings.localized("Use my position for this start", "현재 위치를 시작점으로 사용"), systemImage: "location.fill")
-                            .font(SRTokens.font(.bodyEmphasis))
-                        Text(SRStrings.localized("Nothing is requested on launch. You can keep using Search, Center, or Pin without location access.", "앱 실행 시에는 권한을 요청하지 않습니다. 위치 권한 없이 검색, 지도 중심, 핀을 계속 사용할 수 있습니다."))
-                            .font(SRTokens.font(.caption))
-                            .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-                        SRButton(title: SRStrings.localized("Allow when I choose", "선택하고 위치 허용"), systemImage: "location.circle", style: .secondary, accessibilityHint: "Request when-in-use location permission", action: requestLocationPermission)
-                            .accessibilityIdentifier("create.location-primer")
-                    }
-                }
-            }
-            if usesDemoFixture {
-                DemoRouteMapPlaceholder(routeCandidates: routeCandidates)
-            } else {
-                MapReader { proxy in
-                    Map(position: $cameraPosition) {
-                        if let pinCoordinate { Marker(SRStrings.localized("Pinned start", "핀 시작점"), coordinate: pinCoordinate).tint(SRTokens.color(.inkRouteVisited, scheme: colorScheme)) }
-                        ForEach(Array(routeCandidates.enumerated()), id: \.element.id) { index, candidate in
-                            MapPolyline(coordinates: candidate.localPath.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) })
-                                .stroke(index == 0 ? SRTokens.color(.inkRoute, scheme: colorScheme) : SRTokens.color(.inkRouteSecondary, scheme: colorScheme), lineWidth: index == 0 ? 8 : 5)
-                            if let start = candidate.localPath.points.first {
-                                Marker(SRStrings.localized("Route start", "경로 시작"), coordinate: CLLocationCoordinate2D(latitude: start.latitude, longitude: start.longitude))
-                                    .tint(SRTokens.color(.inkRoute, scheme: colorScheme))
-                            }
-                        }
-                    }
-                    .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll))
-                    .onTapGesture { point in
-                        guard locationSource == .pin else { return }
-                        if let coordinate = proxy.convert(point, from: .local) { pinDropped(coordinate) }
-                    }
-                    .onMapCameraChange(frequency: .onEnd) { context in mapCenterChanged(context.region.center) }
-                }
-                .frame(height: 390)
-                .clipShape(RoundedRectangle(cornerRadius: SRTokens.radius(.sheetSection), style: .continuous))
-                .overlay(alignment: .center) {
-                    if locationSource == .mapCenter {
-                        Image(systemName: "scope")
-                            .font(.title2.weight(.bold))
-                            .foregroundStyle(SRTokens.color(.inkRoute, scheme: colorScheme))
-                            .padding(SRTokens.spacing(.two))
-                            .background(SRTokens.color(.backgroundMapControl, scheme: colorScheme), in: Circle())
-                            .allowsHitTesting(false)
-                    }
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: SRTokens.radius(.sheetSection), style: .continuous)
-                        .stroke(SRTokens.color(.borderSubtle, scheme: colorScheme), lineWidth: 1)
-                }
-                .accessibilityLabel(SRStrings.localized("Interactive route planning map", "대화형 경로 계획 지도"))
-                .accessibilityIdentifier("create.map")
-            }
-        }
-    }
-
-    private var locationLabel: String {
-        switch locationSource {
-        case .current: return SRStrings.localized("permission on demand", "선택 시 권한 요청")
-        case .search: return SRStrings.localized("Apple Maps search", "Apple 지도 검색")
-        case .mapCenter: return SRStrings.localized("move the map", "지도를 이동")
-        case .pin: return SRStrings.localized("tap the map", "지도를 탭")
-        }
-    }
-
-    private func compactLabel(_ source: CreateLocationSource) -> String {
-        switch source {
-        case .current: SRStrings.localized("Current", "현재")
-        case .search: SRStrings.localized("Search", "검색")
-        case .mapCenter: SRStrings.localized("Center", "중심")
-        case .pin: SRStrings.localized("Pin", "핀")
-        }
-    }
-
-    private func label(_ source: CreateLocationSource) -> String {
-        switch source {
-        case .current: SRStrings.text("create.current")
-        case .search: SRStrings.text("create.search")
-        case .mapCenter: SRStrings.text("create.mapCenter")
-        case .pin: SRStrings.text("create.pin")
-        }
-    }
-
-    private func icon(_ source: CreateLocationSource) -> String {
-        switch source {
-        case .current: "location.fill"
-        case .search: "magnifyingglass"
-        case .mapCenter: "scope"
-        case .pin: "mappin.and.ellipse"
-        }
-    }
-}
-
-private struct DemoRouteMapPlaceholder: View {
     @Environment(\.colorScheme) private var colorScheme
-    let routeCandidates: [RouteCandidate]
+
     var body: some View {
-        Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(SRTokens.color(.surfacePrivacy, scheme: colorScheme)))
-            for column in stride(from: 0.0, through: size.width, by: 32) {
-                var path = Path(); path.move(to: CGPoint(x: column, y: 0)); path.addLine(to: CGPoint(x: column, y: size.height))
-                context.stroke(path, with: .color(.white.opacity(0.75)), lineWidth: 1)
+        MapReader { proxy in
+            Map(position: $cameraPosition) {
+                UserAnnotation()
+                if let pinCoordinate {
+                    Annotation("Pinned route start", coordinate: pinCoordinate, anchor: .bottom) {
+                        MapFirstPinMarker()
+                    }
+                }
+                ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
+                    MapPolyline(coordinates: candidate.localPath.points.map {
+                        CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+                    })
+                    .stroke(
+                        index == 0
+                            ? SRTokens.color(.routePrimary, scheme: colorScheme)
+                            : SRTokens.color(.routeAlternative, scheme: colorScheme),
+                        style: StrokeStyle(lineWidth: index == 0 ? 7 : 4, lineCap: .round, lineJoin: .round)
+                    )
+                }
             }
-            for row in stride(from: 0.0, through: size.height, by: 32) {
-                var path = Path(); path.move(to: CGPoint(x: 0, y: row)); path.addLine(to: CGPoint(x: size.width, y: row))
-                context.stroke(path, with: .color(.white.opacity(0.75)), lineWidth: 1)
+            .mapStyle(.standard(elevation: .realistic, emphasis: .muted))
+            .mapControlVisibility(.hidden)
+            .onTapGesture { point in
+                guard locationSource == .pin,
+                      let coordinate = proxy.convert(point, from: .local) else { return }
+                pinDropped(coordinate)
             }
-            for (index, candidate) in routeCandidates.enumerated() {
-                let points = candidate.normalizedPath.strokes.flatMap(\.points)
-                guard let first = points.first else { continue }
-                var path = Path()
-                path.move(to: CGPoint(x: first.x * size.width, y: first.y * size.height))
-                for point in points.dropFirst() { path.addLine(to: CGPoint(x: point.x * size.width, y: point.y * size.height)) }
-                context.stroke(path, with: .color(index == 0 ? SRTokens.color(.inkRoute, scheme: colorScheme) : SRTokens.color(.inkRouteSecondary, scheme: colorScheme)), style: StrokeStyle(lineWidth: index == 0 ? 8 : 5, lineCap: .round, lineJoin: .round))
+            .onMapCameraChange(frequency: .onEnd) { context in
+                mapCenterChanged(context.region.center)
             }
         }
-        .frame(height: 390)
-        .clipShape(RoundedRectangle(cornerRadius: SRTokens.radius(.sheetSection), style: .continuous))
-        .overlay(alignment: .topLeading) { SRBadge(kind: .demo, title: "OFFLINE SAMPLE", accessibilityLabel: "Offline sample map").padding(SRTokens.spacing(.three)) }
-        .overlay { RoundedRectangle(cornerRadius: SRTokens.radius(.sheetSection), style: .continuous).stroke(SRTokens.color(.borderSubtle, scheme: colorScheme), lineWidth: 1) }
-        .accessibilityLabel(SRStrings.localized("Deterministic offline sample map", "결정론적 오프라인 샘플 지도"))
+        .overlay(alignment: .center) {
+            if locationSource == .mapCenter {
+                MapFirstCenterMarker()
+            }
+        }
+        .accessibilityLabel("Route planning map")
+        .accessibilityHint(locationSource == .pin ? "Tap the map to place the route start" : "Drag the map to choose the route area")
         .accessibilityIdentifier("create.map")
     }
 }
 
-private struct CreateShapeInputSection: View {
+private struct MapFirstSearchBar: View {
+    @Binding var query: String
+    let search: () -> Void
     @Environment(\.colorScheme) private var colorScheme
-    @Binding var template: ShapeTemplate
-    @Binding var naturalLanguageInput: String
-    let intentHint: String?
-    let inputStatus: String?
-    let isPro: Bool
-    let applyIntent: () -> Void
-    let analyzePhoto: (Data) -> Void
-    let applyCanvas: ([CGPoint]) -> Void
-    let resetCustomShape: () -> Void
-    let requestPro: () -> Void
-    @State private var selectedPhoto: PhotosPickerItem?
-    @State private var canvasPoints: [CGPoint] = []
 
     var body: some View {
-        SRCard(variant: .standard, isTappable: false, accessibilityLabel: SRStrings.localized("Shape and local intelligence", "모양과 온디바이스 인텔리전스")) {
-            VStack(alignment: .leading, spacing: SRTokens.spacing(.four)) {
-                HStack {
-                    VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
-                        Text(SRStrings.localized("Shape", "모양")).font(SRTokens.font(.title2))
-                        Text(SRStrings.localized("Template first. Pro can interpret text, photos, and your canvas on device.", "템플릿을 먼저 고르세요. Pro는 텍스트, 사진, 캔버스를 기기에서 해석합니다."))
-                            .font(SRTokens.font(.caption))
-                            .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-                    }
-                    Spacer()
-                    SRBadge(kind: isPro ? .pro : .status, title: isPro ? "PRO AI" : "LOCAL", accessibilityLabel: isPro ? "Pro local intelligence" : "Local templates")
+        SRSurfaceChrome(cornerRadius: .control) {
+            HStack(spacing: SRTokens.spacing(.two)) {
+                SRIcon(.routeMap, accessibility: .decorative)
+                TextField("Search a park, area, or address", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(SRTokens.font(.body))
+                    .submitLabel(.search)
+                    .onSubmit(search)
+                    .accessibilityIdentifier("create.search.field")
+                Button(action: search) {
+                    Text("Search")
+                        .font(SRTokens.font(.button))
+                        .foregroundStyle(SRTokens.color(.textInverse, scheme: colorScheme))
+                        .padding(.horizontal, SRTokens.spacing(.three))
+                        .frame(minHeight: SRTokens.size(.hitMinimum))
+                        .background(
+                            SRTokens.color(.routePrimary, scheme: colorScheme),
+                            in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                        )
                 }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: SRTokens.spacing(.two)) {
-                        ForEach([ShapeTemplate.heart, .star, .dog, .cat, .lightning, .crown, .fish], id: \.self) { choice in
-                            SRChip(role: .selectable, title: choice.rawValue.capitalized, systemImage: shapeIcon(choice), isSelected: template == choice, isDisabled: false, accessibilityHint: "Use this route shape") {
-                                template = choice
-                                resetCustomShape()
-                            }
-                            .accessibilityIdentifier("create.template.\(choice.rawValue)")
-                        }
-                    }
-                }
-                .accessibilityIdentifier("create.template")
-                SRTextInput(title: SRStrings.localized("Natural-language shape", "자연어 모양"), placeholder: SRStrings.localized("Example: a wide heart facing the river", "예: 강을 향한 넓은 하트"), systemImage: "text.bubble", text: $naturalLanguageInput)
-                    .disabled(!isPro)
-                    .opacity(isPro ? 1 : 0.55)
-                    .accessibilityIdentifier("create.intent-field")
-                if isPro {
-                    SRButton(title: SRStrings.localized("Interpret on this iPhone", "이 iPhone에서 해석"), systemImage: "sparkles", style: .secondary, accessibilityHint: "Interpret text into a structured local route shape", action: applyIntent)
-                        .accessibilityIdentifier("create.intent")
+                .buttonStyle(.plain)
+                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+                .accessibilityIdentifier("create.search.action")
+            }
+            .padding(.leading, SRTokens.spacing(.three))
+            .padding(.trailing, SRTokens.spacing(.one))
+            .padding(.vertical, SRTokens.spacing(.one))
+        }
+    }
+}
+
+private struct MapFirstToolRail: View {
+    let selectedSource: CreateLocationSource
+    let isLocating: Bool
+    let currentLocation: () -> Void
+    let mapCenter: () -> Void
+    let dropPin: () -> Void
+
+    var body: some View {
+        VStack(spacing: SRTokens.spacing(.two)) {
+            MapFirstToolButton(
+                title: isLocating ? "Locating" : "My location",
+                icon: .routePin,
+                isSelected: selectedSource == .current,
+                isLoading: isLocating,
+                action: currentLocation
+            )
+            MapFirstToolButton(
+                title: "Map centre",
+                icon: .routeMap,
+                isSelected: selectedSource == .mapCenter,
+                action: mapCenter
+            )
+            MapFirstToolButton(
+                title: "Place pin",
+                icon: .routePin,
+                isSelected: selectedSource == .pin,
+                action: dropPin
+            )
+        }
+    }
+}
+
+private struct MapFirstToolButton: View {
+    let title: String
+    let icon: SRIconName
+    let isSelected: Bool
+    var isLoading = false
+    let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: SRTokens.spacing(.one)) {
+                if isLoading {
+                    ProgressView().controlSize(.small)
                 } else {
-                    SRButton(title: SRStrings.localized("Unlock text, photo, and Canvas Finder", "텍스트·사진·Canvas Finder 잠금 해제"), systemImage: "lock.fill", style: .secondary, accessibilityHint: "Open Pro features", action: requestPro)
-                        .accessibilityIdentifier("create.intent-pro")
+                    SRIcon(icon, size: .iconSmall, accessibility: .decorative)
                 }
-                if let intentHint { Text(intentHint).font(SRTokens.font(.caption)).foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme)) }
-                if isPro {
-                    PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                        HStack { Image(systemName: "photo.on.rectangle.angled"); Text(SRStrings.localized("Find a silhouette in a photo", "사진에서 실루엣 찾기")); Spacer(); Image(systemName: "chevron.right") }
-                            .font(SRTokens.font(.bodyEmphasis))
-                            .foregroundStyle(SRTokens.color(.textPrimary, scheme: colorScheme))
-                            .padding(.horizontal, SRTokens.spacing(.four))
-                            .frame(minHeight: SRTokens.size(.buttonRegular))
-                            .background(SRTokens.color(.surfaceSecondary, scheme: colorScheme), in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous))
-                    }
-                    .accessibilityIdentifier("create.photo-input")
-                    .onChange(of: selectedPhoto) { _, item in Task { if let data = try? await item?.loadTransferable(type: Data.self) { analyzePhoto(data) } } }
-                    RouteSketchCanvas(points: $canvasPoints)
-                    HStack {
-                        SRButton(title: SRStrings.localized("Use canvas", "캔버스 사용"), systemImage: "scribble", style: .secondary, accessibilityHint: "Normalize this local sketch") { applyCanvas(canvasPoints) }
-                            .accessibilityIdentifier("create.canvas-finder")
-                        SRButton(title: SRStrings.localized("Clear", "지우기"), systemImage: "eraser", style: .tertiary, accessibilityHint: "Clear the local sketch") { canvasPoints.removeAll() }
-                    }
-                }
-                if let inputStatus { Text(inputStatus).font(SRTokens.font(.caption)).foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme)) }
+                Text(title)
+                    .font(SRTokens.font(.badge))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
             }
+            .foregroundStyle(SRTokens.color(.textPrimary, scheme: colorScheme))
+            .padding(SRTokens.spacing(.two))
+            .frame(width: 82)
+            .frame(minHeight: SRTokens.size(.buttonLarge))
+            .background(
+                SRTokens.color(.backgroundMapControl, scheme: colorScheme),
+                in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                    .stroke(
+                        SRTokens.color(isSelected ? .borderFocus : .borderSubtle, scheme: colorScheme),
+                        lineWidth: isSelected ? 3 : 1
+                    )
+            }
+            .shadow(color: SRTokens.shadowColor(scheme: colorScheme), radius: 8, y: 3)
         }
-    }
-
-    private func shapeIcon(_ shape: ShapeTemplate) -> String {
-        switch shape {
-        case .heart: "heart.fill"
-        case .star: "star.fill"
-        case .dog: "dog.fill"
-        case .cat: "cat.fill"
-        case .lightning: "bolt.fill"
-        case .crown: "crown.fill"
-        case .fish: "fish.fill"
-        case .initial: "character.cursor.ibeam"
-        case .customSketch: "scribble"
-        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
+        .accessibilityLabel(title)
+        .accessibilityValue(isSelected ? "Selected" : "Not selected")
     }
 }
 
-private struct RouteSketchCanvas: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Binding var points: [CGPoint]
+private struct MapFirstSourceStatus: View {
+    let source: CreateLocationSource
+    let hasPin: Bool
+
     var body: some View {
-        GeometryReader { proxy in
-            Canvas { context, size in
-                guard points.count >= 2 else { return }
-                var path = Path()
-                path.move(to: CGPoint(x: points[0].x * size.width, y: points[0].y * size.height))
-                for point in points.dropFirst() { path.addLine(to: CGPoint(x: point.x * size.width, y: point.y * size.height)) }
-                context.stroke(path, with: .color(SRTokens.color(.inkRouteSecondary, scheme: colorScheme)), lineWidth: 6)
+        SRSurfaceChrome(cornerRadius: .pill) {
+            HStack(spacing: SRTokens.spacing(.two)) {
+                SRIcon(source == .pin ? .routePin : .routeMap, size: .iconSmall, accessibility: .decorative)
+                Text(status)
+                    .font(SRTokens.font(.caption))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                let x = min(1, max(0, value.location.x / max(proxy.size.width, 1)))
-                let y = min(1, max(0, value.location.y / max(proxy.size.height, 1)))
-                points.append(CGPoint(x: x, y: y))
-            })
+            .padding(.horizontal, SRTokens.spacing(.three))
+            .frame(minHeight: SRTokens.size(.hitMinimum))
         }
-        .frame(height: 150)
-        .background(SRTokens.color(.surfaceSecondary, scheme: colorScheme), in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous).stroke(SRTokens.color(.borderSubtle, scheme: colorScheme), lineWidth: 1) }
-        .accessibilityLabel(SRStrings.localized("Canvas Finder sketch area", "Canvas Finder 스케치 영역"))
+        .frame(maxWidth: 330)
+    }
+
+    private var status: String {
+        switch source {
+        case .current: "Route starts near your current location"
+        case .search: "Route area set from search"
+        case .mapCenter: "Drag the map to set the route area"
+        case .pin: hasPin ? "Pinned route start" : "Tap the map to place a start"
+        }
     }
 }
 
-private struct CreateModeSection: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Binding var mode: CreateProjectMode
-    let isPro: Bool
-    let standardRemaining: Int
-    let precisionRemaining: Int
-    let requestPro: () -> Void
+private struct MapFirstComposer: View {
+    let selectedInput: CreateInput
+    @Binding var selectedTemplate: ShapeTemplate
+    let distanceSelection: CreateDistanceSelection
+    let distanceMeters: Double
+    let minimumDistanceMeters: Double
+    let maximumDistanceMeters: Double
+    let state: CreateState
+    let candidate: RouteCandidate?
+    let message: String?
+    @Binding var isExpanded: Bool
+    let chooseInput: (CreateInput) -> Void
+    let selectDistancePreset: (Double) -> Void
+    let selectDistanceRange: (Double, Double) -> Void
+    let decreaseMinimumDistance: () -> Void
+    let increaseMinimumDistance: () -> Void
+    let decreaseMaximumDistance: () -> Void
+    let increaseMaximumDistance: () -> Void
+    let generate: () -> Void
+    let save: () -> Void
+
+    var body: some View {
+        SRSurfaceChrome(cornerRadius: .sheet) {
+            VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
+                MapFirstSelectionSummary(
+                    template: selectedTemplate,
+                    distanceSelection: distanceSelection,
+                    distanceMeters: distanceMeters,
+                    minimumDistanceMeters: minimumDistanceMeters,
+                    maximumDistanceMeters: maximumDistanceMeters,
+                    isExpanded: isExpanded,
+                    toggle: { isExpanded.toggle() }
+                )
+
+                if isExpanded {
+                    ScrollView {
+                        MapFirstEditorControls(
+                            selectedInput: selectedInput,
+                            selectedTemplate: $selectedTemplate,
+                            distanceSelection: distanceSelection,
+                            distanceMeters: distanceMeters,
+                            minimumDistanceMeters: minimumDistanceMeters,
+                            maximumDistanceMeters: maximumDistanceMeters,
+                            chooseInput: chooseInput,
+                            selectDistancePreset: selectDistancePreset,
+                            selectDistanceRange: selectDistanceRange,
+                            decreaseMinimumDistance: decreaseMinimumDistance,
+                            increaseMinimumDistance: increaseMinimumDistance,
+                            decreaseMaximumDistance: decreaseMaximumDistance,
+                            increaseMaximumDistance: increaseMaximumDistance
+                        )
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(maxHeight: 310)
+                } else if let candidate {
+                    MapFirstCandidateSummary(candidate: candidate)
+                }
+
+                if let message {
+                    Text(message)
+                        .font(SRTokens.font(.caption))
+                        .lineLimit(2)
+                        .accessibilityIdentifier("create.message")
+                }
+
+                SRButton(
+                    title: primaryTitle,
+                    icon: candidate == nil ? .routeCandidate : .success,
+                    size: .large,
+                    isLoading: state == .generating,
+                    action: candidate == nil ? generate : save
+                )
+                .accessibilityIdentifier(candidate == nil ? "create.generate" : "create.save")
+
+                HStack(spacing: SRTokens.spacing(.two)) {
+                    SRIcon(.privacyLocal, size: .iconSmall, accessibility: .decorative)
+                    Text("Original route coordinates stay on this device.")
+                        .font(SRTokens.font(.caption))
+                }
+            }
+            .padding(SRTokens.spacing(.four))
+        }
+    }
+
+    private var primaryTitle: String {
+        if state == .generating { return "Searching nearby road shapes" }
+        if candidate != nil { return "Save this route" }
+        return "Generate road route"
+    }
+}
+
+private struct MapFirstSelectionSummary: View {
+    let template: ShapeTemplate
+    let distanceSelection: CreateDistanceSelection
+    let distanceMeters: Double
+    let minimumDistanceMeters: Double
+    let maximumDistanceMeters: Double
+    let isExpanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        HStack(spacing: SRTokens.spacing(.three)) {
+            SRIcon(CreatePresentation.icon(for: template), size: .iconLarge, accessibility: .decorative)
+            VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
+                Text("\(CreatePresentation.title(for: template)) route")
+                    .font(SRTokens.font(.title3))
+                Text(
+                    "\(CreatePresentation.distanceSummary(selection: distanceSelection, target: distanceMeters, minimum: minimumDistanceMeters, maximum: maximumDistanceMeters)) · walking roads"
+                )
+                    .font(SRTokens.font(.caption))
+            }
+            Spacer()
+            SRButton(
+                title: isExpanded ? "Done" : "Change",
+                icon: nil,
+                style: .tertiary,
+                action: toggle
+            )
+            .frame(width: 104)
+        }
+    }
+}
+
+private struct MapFirstEditorControls: View {
+    let selectedInput: CreateInput
+    @Binding var selectedTemplate: ShapeTemplate
+    let distanceSelection: CreateDistanceSelection
+    let distanceMeters: Double
+    let minimumDistanceMeters: Double
+    let maximumDistanceMeters: Double
+    let chooseInput: (CreateInput) -> Void
+    let selectDistancePreset: (Double) -> Void
+    let selectDistanceRange: (Double, Double) -> Void
+    let decreaseMinimumDistance: () -> Void
+    let increaseMinimumDistance: () -> Void
+    let decreaseMaximumDistance: () -> Void
+    let increaseMaximumDistance: () -> Void
+
+    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
+    private let templates: [ShapeTemplate] = [.heart, .star, .dog, .cat, .fish]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SRTokens.spacing(.four)) {
+            MapFirstDistanceEditor(
+                selection: distanceSelection,
+                targetDistanceMeters: distanceMeters,
+                minimumDistanceMeters: minimumDistanceMeters,
+                maximumDistanceMeters: maximumDistanceMeters,
+                selectPreset: selectDistancePreset,
+                selectRange: selectDistanceRange,
+                decreaseMinimum: decreaseMinimumDistance,
+                increaseMinimum: increaseMinimumDistance,
+                decreaseMaximum: decreaseMaximumDistance,
+                increaseMaximum: increaseMaximumDistance
+            )
+
+            MapFirstEditorSectionTitle(title: "Shape")
+            LazyVGrid(columns: columns, spacing: SRTokens.spacing(.two)) {
+                ForEach(templates, id: \.self) { template in
+                    MapFirstChoiceTile(
+                        title: CreatePresentation.title(for: template),
+                        icon: CreatePresentation.icon(for: template),
+                        isSelected: template == selectedTemplate,
+                        action: { selectedTemplate = template }
+                    )
+                }
+            }
+
+            MapFirstEditorSectionTitle(title: "Input")
+            LazyVGrid(columns: columns, spacing: SRTokens.spacing(.two)) {
+                ForEach(CreateInput.allCases, id: \.rawValue) { input in
+                    MapFirstChoiceTile(
+                        title: CreatePresentation.title(for: input),
+                        icon: CreatePresentation.icon(for: input),
+                        isSelected: input == selectedInput,
+                        action: { chooseInput(input) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private struct MapFirstEditorSectionTitle: View {
+    let title: LocalizedStringResource
+
+    var body: some View {
+        Text(title)
+            .font(SRTokens.font(.bodyEmphasis))
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private enum CreateDistancePreset: Double, CaseIterable, Identifiable {
+    case oneKilometer = 1_000
+    case threeKilometers = 3_000
+    case fiveKilometers = 5_000
+    case tenKilometers = 10_000
+
+    var id: Double { rawValue }
+}
+
+private enum CreateDistanceRangePreset: String, CaseIterable, Identifiable {
+    case twoToThree
+    case threeToFive
+    case fiveToTen
+    case tenToFifteen
+
+    var id: String { rawValue }
+
+    var minimumDistanceMeters: Double {
+        switch self {
+        case .twoToThree: 2_000
+        case .threeToFive: 3_000
+        case .fiveToTen: 5_000
+        case .tenToFifteen: 10_000
+        }
+    }
+
+    var maximumDistanceMeters: Double {
+        switch self {
+        case .twoToThree: 3_000
+        case .threeToFive: 5_000
+        case .fiveToTen: 10_000
+        case .tenToFifteen: 15_000
+        }
+    }
+}
+
+private struct MapFirstDistanceEditor: View {
+    let selection: CreateDistanceSelection
+    let targetDistanceMeters: Double
+    let minimumDistanceMeters: Double
+    let maximumDistanceMeters: Double
+    let selectPreset: (Double) -> Void
+    let selectRange: (Double, Double) -> Void
+    let decreaseMinimum: () -> Void
+    let increaseMinimum: () -> Void
+    let decreaseMaximum: () -> Void
+    let increaseMaximum: () -> Void
+
+    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
     var body: some View {
         VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
-            HStack {
-                Text(SRStrings.localized("Route quality", "경로 품질")).font(SRTokens.font(.title2))
-                Spacer()
-                Text(isPro ? "PRO" : "FREE").font(SRTokens.font(.badge)).foregroundStyle(SRTokens.color(.inkRoute, scheme: colorScheme))
-            }
-            HStack(spacing: 8) {
-                modeButton(.standard, title: "Standard", detail: isPro ? SRStrings.localized("up to 3 routes", "최대 3개 경로") : SRStrings.localized("1 route", "경로 1개"), icon: "point.3.connected.trianglepath.dotted")
-                modeButton(.precision, title: "Precision", detail: isPro ? SRStrings.localized("up to 5 routes", "최대 5개 경로") : SRStrings.localized("first preview free", "첫 미리보기 무료"), icon: "scope")
-            }
-            .accessibilityIdentifier("create.project-mode")
-            Text(isPro ? "This month: \(standardRemaining) Standard · \(precisionRemaining) Precision remaining" : "Free Precision previews remaining: \(precisionRemaining)")
+            MapFirstEditorSectionTitle(title: "Distance")
+            Text("Choose a quick target, or give ShapeRoom room to find a better road shape.")
                 .font(SRTokens.font(.caption))
-                .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-            if !isPro {
-                SRChip(role: .action, title: SRStrings.localized("Pro compares 3–5 candidates", "Pro에서 후보 3~5개 비교"), systemImage: "square.stack.3d.up.fill", isSelected: false, isDisabled: false, accessibilityHint: "Open Pro candidate comparison", action: requestPro)
-                    .accessibilityIdentifier("create.pro-candidates")
+
+            LazyVGrid(columns: columns, spacing: SRTokens.spacing(.two)) {
+                ForEach(CreateDistancePreset.allCases) { preset in
+                    MapFirstChoiceTile(
+                        title: CreatePresentation.distanceLabel(preset.rawValue),
+                        icon: .routeDistance,
+                        isSelected: selection == .preset && preset.rawValue == targetDistanceMeters,
+                        action: { selectPreset(preset.rawValue) }
+                    )
+                }
+            }
+
+            MapFirstRangeModeButton(
+                isSelected: selection == .range,
+                summary: CreatePresentation.distanceRangeLabel(
+                    minimum: minimumDistanceMeters,
+                    maximum: maximumDistanceMeters
+                ),
+                action: { selectRange(minimumDistanceMeters, maximumDistanceMeters) }
+            )
+
+            if selection == .range {
+                MapFirstRangePresetGrid(
+                    minimumDistanceMeters: minimumDistanceMeters,
+                    maximumDistanceMeters: maximumDistanceMeters,
+                    selectRange: selectRange
+                )
+                MapFirstRangeBoundsControl(
+                    minimumDistanceMeters: minimumDistanceMeters,
+                    maximumDistanceMeters: maximumDistanceMeters,
+                    decreaseMinimum: decreaseMinimum,
+                    increaseMinimum: increaseMinimum,
+                    decreaseMaximum: decreaseMaximum,
+                    increaseMaximum: increaseMaximum
+                )
+                Text("Only walking routes inside this range are recommended. The actual distance is shown before saving.")
+                    .font(SRTokens.font(.caption))
             }
         }
     }
+}
 
-    private func modeButton(_ choice: CreateProjectMode, title: String, detail: String, icon: String) -> some View {
-        Button { mode = choice } label: {
-            VStack(alignment: .leading, spacing: SRTokens.spacing(.two)) {
-                Image(systemName: icon).font(.title2.weight(.semibold))
-                Text(title).font(SRTokens.font(.bodyEmphasis))
-                Text(detail).font(SRTokens.font(.caption)).foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
+private struct MapFirstRangeModeButton: View {
+    let isSelected: Bool
+    let summary: String
+    let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: SRTokens.spacing(.three)) {
+                SRIcon(.routePrecision, accessibility: .decorative)
+                VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
+                    Text("Use a distance range")
+                        .font(SRTokens.font(.bodyEmphasis))
+                    Text(isSelected ? summary : "More room to match nearby roads")
+                        .font(SRTokens.font(.caption))
+                }
+                Spacer(minLength: 0)
+                if isSelected { SRIcon(.success, size: .iconSmall, accessibility: .nearbyLabel) }
             }
             .foregroundStyle(SRTokens.color(.textPrimary, scheme: colorScheme))
-            .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
-            .padding(SRTokens.spacing(.four))
-            .background(SRTokens.color(mode == choice ? .surfacePrivacy : .surfacePrimary, scheme: colorScheme), in: RoundedRectangle(cornerRadius: SRTokens.radius(.card), style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: SRTokens.radius(.card), style: .continuous).stroke(SRTokens.color(mode == choice ? .focus : .borderSubtle, scheme: colorScheme), lineWidth: mode == choice ? 3 : 1) }
+            .padding(SRTokens.spacing(.three))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                SRTokens.color(isSelected ? .surfacePrivacy : .surfaceBase, scheme: colorScheme),
+                in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                    .stroke(
+                        SRTokens.color(isSelected ? .borderFocus : .borderSubtle, scheme: colorScheme),
+                        lineWidth: isSelected ? 3 : 1
+                    )
+            }
         }
-        .buttonStyle(SRPressScaleButtonStyle())
-        .accessibilityIdentifier("create.project-mode.\(choice.rawValue)")
+        .buttonStyle(.plain)
+        .accessibilityLabel("Use a distance range")
+        .accessibilityValue(isSelected ? summary : "Not selected")
     }
 }
 
-private struct CreateAdvancedProSection: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let isPro: Bool
-    let editSegment: () -> Void
-    let forkRoute: () -> Void
-    let requestPro: () -> Void
+private struct MapFirstRangePresetGrid: View {
+    let minimumDistanceMeters: Double
+    let maximumDistanceMeters: Double
+    let selectRange: (Double, Double) -> Void
+
+    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
     var body: some View {
-        SRCard(variant: isPro ? .privacy : .standard, isTappable: false, accessibilityLabel: SRStrings.localized("Pro route studio", "Pro 경로 스튜디오")) {
-            VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
-                HStack { Text(SRStrings.localized("Route studio", "경로 스튜디오")).font(SRTokens.font(.title3)); Spacer(); SRBadge(kind: .pro, title: "PRO", accessibilityLabel: "Pro") }
-                if isPro {
-                    Text(SRStrings.localized("Edit a road-valid segment or fork the selected course without destroying the original.", "원본을 유지하면서 도로 유효 구간을 편집하거나 선택 코스를 Fork합니다."))
-                        .font(SRTokens.font(.caption))
-                        .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-                    HStack {
-                        SRButton(title: SRStrings.localized("Edit segment", "구간 편집"), systemImage: "point.3.filled.connected.trianglepath.dotted", style: .secondary, accessibilityHint: "Regenerate an edited road segment", action: editSegment)
-                            .accessibilityIdentifier("create.pro.segment-edit")
-                        SRButton(title: "Fork", systemImage: "arrow.triangle.branch", style: .secondary, accessibilityHint: "Fork the selected route", action: forkRoute)
-                            .accessibilityIdentifier("create.pro.fork-route")
-                    }
-                } else {
-                    SRButton(title: SRStrings.localized("Photo · text · canvas · segment edit · Fork", "사진 · 텍스트 · 캔버스 · 구간 편집 · Fork"), systemImage: "lock.fill", style: .secondary, accessibilityHint: "Open Pro route tools", action: requestPro)
-                        .accessibilityIdentifier("create.pro.route-tools")
+        VStack(alignment: .leading, spacing: SRTokens.spacing(.two)) {
+            Text("Quick ranges")
+                .font(SRTokens.font(.caption))
+            LazyVGrid(columns: columns, spacing: SRTokens.spacing(.two)) {
+                ForEach(CreateDistanceRangePreset.allCases) { preset in
+                    MapFirstChoiceTile(
+                        title: CreatePresentation.distanceRangeLabel(
+                            minimum: preset.minimumDistanceMeters,
+                            maximum: preset.maximumDistanceMeters
+                        ),
+                        icon: .routeDistance,
+                        isSelected: preset.minimumDistanceMeters == minimumDistanceMeters
+                            && preset.maximumDistanceMeters == maximumDistanceMeters,
+                        action: {
+                            selectRange(preset.minimumDistanceMeters, preset.maximumDistanceMeters)
+                        }
+                    )
                 }
             }
         }
     }
 }
 
-private struct CreatePhaseSection: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let phase: CreateViewModel.Phase
-    let select: (RouteDisplayModel) -> Void
-    let useOfflineDemo: () -> Void
-    let requestPro: () -> Void
+private struct MapFirstRangeBoundsControl: View {
+    let minimumDistanceMeters: Double
+    let maximumDistanceMeters: Double
+    let decreaseMinimum: () -> Void
+    let increaseMinimum: () -> Void
+    let decreaseMaximum: () -> Void
+    let increaseMaximum: () -> Void
 
     var body: some View {
-        switch phase {
-        case .draft:
-            SRCard(variant: .privacy, isTappable: false, accessibilityLabel: SRStrings.localized("Ready to generate", "경로 생성 준비")) {
-                HStack(spacing: SRTokens.spacing(.three)) {
-                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(SRTokens.color(.inkRoute, scheme: colorScheme))
-                    VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
-                        Text(SRStrings.localized("Map area ready", "지도 영역 준비됨")).font(SRTokens.font(.bodyEmphasis))
-                        Text(SRStrings.localized("Choose a shape and use the action bar to build road routes.", "모양을 고른 뒤 액션 바에서 도로 경로를 만드세요."))
-                            .font(SRTokens.font(.caption))
-                            .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-                    }
-                }
-            }
-        case .generating:
-            SRCard(variant: .selected, isTappable: false, accessibilityLabel: SRStrings.localized("Generating road routes", "도로 경로 생성 중")) {
-                HStack(spacing: SRTokens.spacing(.three)) { ProgressView(); Text(SRStrings.localized("MapKit is connecting the shape to walking roads…", "MapKit이 모양을 도보 도로에 연결하고 있습니다…")).font(SRTokens.font(.bodyEmphasis)) }
-            }
-        case .candidates(let candidates):
-            VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
-                HStack { Text(SRStrings.text("create.candidates")).font(SRTokens.font(.title2)); Spacer(); SRBadge(kind: .status, title: "\(candidates.count) ROUTE\(candidates.count == 1 ? "" : "S")", accessibilityLabel: "\(candidates.count) route candidates") }
-                ForEach(candidates) { candidate in
-                    Button { select(candidate) } label: { CandidateCard(candidate: candidate) }
-                        .buttonStyle(SRPressScaleButtonStyle())
-                        .accessibilityIdentifier(candidate.id == candidates.first?.id ? "demo.candidate" : "create.candidate.\(candidate.id.uuidString)")
-                }
-            }
-        case .selected(let candidate):
-            VStack(alignment: .leading, spacing: 12) {
-                HStack { Text(SRStrings.text("create.detail")).font(SRTokens.font(.title2)); Spacer(); Image(systemName: "checkmark.circle.fill").foregroundStyle(SRTokens.color(.semanticSuccess, scheme: colorScheme)) }
-                CandidateCard(candidate: candidate)
-                Text(candidate.isDemo ? SRStrings.localized("Demo only — this is not a road-valid route.", "데모 전용 — 실제 도로 경로가 아닙니다.") : SRStrings.localized("Road geometry from Apple MapKit. Original location data remains local.", "Apple MapKit 도로 경로입니다. 원본 위치 데이터는 로컬에 남습니다."))
-                    .font(SRTokens.font(.caption))
-                    .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-            }
-        case .quotaExceeded(let mode):
-            SRCard(variant: .warning, isTappable: false, accessibilityLabel: SRStrings.localized("Project quota reached", "프로젝트 한도 도달")) { VStack(alignment: .leading, spacing: 8) {
-                Text(mode == .precision ? SRStrings.localized("Your Free Precision preview has been used.", "무료 Precision 미리보기를 모두 사용했습니다.") : SRStrings.localized("Your monthly Free Standard projects have been used.", "이번 달 무료 Standard 프로젝트를 모두 사용했습니다."))
-                    .font(SRTokens.font(.bodyEmphasis))
-                Text(SRStrings.localized("The action bar can open Pro options. Nothing is purchased automatically.", "액션 바에서 Pro 옵션을 볼 수 있습니다. 자동 결제는 없습니다."))
-                    .font(SRTokens.font(.caption))
-                    .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-            } }
-        case .error(let failure):
-            SRCard(variant: .warning, isTappable: false, accessibilityLabel: failure.message) { VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
-                Label(failure.message, systemImage: "exclamationmark.triangle.fill").font(SRTokens.font(.bodyEmphasis))
-                Text(SRStrings.localized("Offline sample data is available only when you explicitly choose it.", "오프라인 샘플 데이터는 직접 선택했을 때만 사용됩니다."))
-                    .font(SRTokens.font(.caption))
-                    .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-                SRButton(title: SRStrings.localized("Use explicit offline sample", "명시적 오프라인 샘플 사용"), systemImage: "shippingbox", style: .secondary, accessibilityHint: "Switch to deterministic sample data", action: useOfflineDemo)
-                    .accessibilityIdentifier("create.error.offline-demo")
-            } }
+        VStack(spacing: SRTokens.spacing(.two)) {
+            MapFirstRangeBoundRow(
+                title: "Minimum",
+                value: CreatePresentation.distanceLabel(minimumDistanceMeters),
+                canDecrease: minimumDistanceMeters > 500,
+                canIncrease: minimumDistanceMeters < maximumDistanceMeters - 500,
+                decrease: decreaseMinimum,
+                increase: increaseMinimum
+            )
+            MapFirstRangeBoundRow(
+                title: "Maximum",
+                value: CreatePresentation.distanceLabel(maximumDistanceMeters),
+                canDecrease: maximumDistanceMeters > minimumDistanceMeters + 500,
+                canIncrease: maximumDistanceMeters < 50_000,
+                decrease: decreaseMaximum,
+                increase: increaseMaximum
+            )
         }
     }
 }
 
-private struct CreateQuotaFooter: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let standardRemaining: Int
-    let precisionRemaining: Int
-    var body: some View {
-        Text(SRStrings.localized("\(SRStrings.text("create.standardQuota")): \(standardRemaining)/4 · Precision preview: \(precisionRemaining)/1", "\(SRStrings.text("create.standardQuota")): \(standardRemaining)/4 · Precision 미리보기: \(precisionRemaining)/1"))
-            .font(SRTokens.font(.caption))
-            .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
-            .accessibilityIdentifier("quota.standard")
-    }
-}
+private struct MapFirstRangeBoundRow: View {
+    let title: LocalizedStringResource
+    let value: String
+    let canDecrease: Bool
+    let canIncrease: Bool
+    let decrease: () -> Void
+    let increase: () -> Void
 
-private struct CandidateCard: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let candidate: RouteDisplayModel
     var body: some View {
-        HStack(spacing: SRTokens.spacing(.three)) {
-            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(SRTokens.color(candidate.isDemo ? .semanticInfo : .inkRoute, scheme: colorScheme))
-                .frame(width: 48, height: 48)
-                .background(SRTokens.color(.surfacePrivacy, scheme: colorScheme), in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous))
-            VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
-                Text(candidate.titleKey).font(SRTokens.font(.bodyEmphasis)).foregroundStyle(SRTokens.color(.textPrimary, scheme: colorScheme))
-                Text(SRStrings.localized("\(Int(candidate.distanceMeters)) m · Shape score \(candidate.shapeScore)", "\(Int(candidate.distanceMeters))m · 모양 점수 \(candidate.shapeScore)"))
+        HStack(spacing: SRTokens.spacing(.two)) {
+            VStack(alignment: .leading, spacing: SRTokens.spacing(.zero)) {
+                Text(title)
                     .font(SRTokens.font(.caption))
-                    .foregroundStyle(SRTokens.color(.textSecondary, scheme: colorScheme))
+                Text(value)
+                    .font(SRTokens.font(.metricSecondary))
             }
             Spacer()
-            if candidate.isDemo { SRBadge(kind: .demo, title: SRStrings.text("demo.badge"), accessibilityLabel: "Demo route") }
-            Image(systemName: "chevron.right").foregroundStyle(SRTokens.color(.textTertiary, scheme: colorScheme)).accessibilityHidden(true)
+            MapFirstRangeStepButton(
+                symbol: "−",
+                accessibilityLabel: "Decrease \(String(localized: title))",
+                isEnabled: canDecrease,
+                action: decrease
+            )
+            MapFirstRangeStepButton(
+                symbol: "+",
+                accessibilityLabel: "Increase \(String(localized: title))",
+                isEnabled: canIncrease,
+                action: increase
+            )
         }
-        .padding(SRTokens.spacing(.four))
-        .background(SRTokens.color(.surfacePrimary, scheme: colorScheme), in: RoundedRectangle(cornerRadius: SRTokens.radius(.card), style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: SRTokens.radius(.card), style: .continuous).stroke(SRTokens.color(.borderSubtle, scheme: colorScheme), lineWidth: 1) }
+        .padding(.horizontal, SRTokens.spacing(.three))
+        .frame(minHeight: SRTokens.size(.buttonLarge))
+    }
+}
+
+private struct MapFirstRangeStepButton: View {
+    let symbol: String
+    let accessibilityLabel: String
+    let isEnabled: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            Text(symbol)
+                .font(SRTokens.font(.title3))
+                .foregroundStyle(SRTokens.color(.textPrimary, scheme: colorScheme))
+                .frame(width: SRTokens.size(.hitMinimum), height: SRTokens.size(.hitMinimum))
+                .background(
+                    SRTokens.color(.surfaceRaised, scheme: colorScheme),
+                    in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                        .stroke(SRTokens.color(.borderSubtle, scheme: colorScheme), lineWidth: 1)
+                }
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.45)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+private struct MapFirstChoiceTile: View {
+    let title: String
+    let icon: SRIconName
+    let isSelected: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: SRTokens.spacing(.two)) {
+                SRIcon(icon, size: .iconSmall, accessibility: .decorative)
+                Text(title)
+                    .font(SRTokens.font(.bodyEmphasis))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(SRTokens.color(.textPrimary, scheme: colorScheme))
+            .padding(.horizontal, SRTokens.spacing(.three))
+            .frame(maxWidth: .infinity, minHeight: SRTokens.size(.buttonRegular), alignment: .leading)
+            .background(
+                SRTokens.color(isSelected ? .surfacePrivacy : .surfaceBase, scheme: colorScheme),
+                in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                    .stroke(
+                        SRTokens.color(isSelected ? .borderFocus : .borderSubtle, scheme: colorScheme),
+                        lineWidth: isSelected ? 3 : 1
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+    }
+}
+
+private struct MapFirstCandidateSummary: View {
+    let candidate: RouteCandidate
+
+    var body: some View {
+        HStack(spacing: SRTokens.spacing(.three)) {
+            SRIcon(.routeCandidate, accessibility: .decorative)
+            VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
+                Text("Road route ready")
+                    .font(SRTokens.font(.bodyEmphasis))
+                Text("\(CreatePresentation.distanceLabel(candidate.estimatedDistanceMeters)) · MapKit walking route")
+                    .font(SRTokens.font(.caption))
+                Text("Road-shape score \(Int(candidate.score.rounded())) / 100")
+                    .font(SRTokens.font(.caption))
+            }
+            Spacer()
+            SRIcon(.success, accessibility: .nearbyLabel)
+        }
+    }
+}
+
+private struct MapFirstLocationPrimer: View {
+    let continueAction: () -> Void
+    let cancelAction: () -> Void
+
+    var body: some View {
+        ZStack {
+            SRTokens.color(.scrim, scheme: .dark)
+                .ignoresSafeArea()
+                .onTapGesture(perform: cancelAction)
+
+            SRSurfaceChrome(cornerRadius: .sheet) {
+                VStack(alignment: .leading, spacing: SRTokens.spacing(.four)) {
+                    HStack(spacing: SRTokens.spacing(.three)) {
+                        SRIcon(.privacyLocal, size: .iconLarge, accessibility: .decorative)
+                        Text("Use your current location?")
+                            .font(SRTokens.font(.title2))
+                    }
+                    Text("ShapeRoom uses it once to centre this map and build the route. Your original route coordinates stay on this device.")
+                        .font(SRTokens.font(.body))
+                    SRButton(title: "Use my current location", icon: .routePin, size: .large, action: continueAction)
+                    SRButton(title: "Not now", icon: nil, style: .tertiary, action: cancelAction)
+                }
+                .padding(SRTokens.spacing(.five))
+            }
+            .padding(SRTokens.spacing(.five))
+            .accessibilityAddTraits(.isModal)
+        }
+    }
+}
+
+private struct MapFirstPinMarker: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        SRIcon(.routePin, accessibility: .decorative)
+            .padding(SRTokens.spacing(.two))
+            .background(SRTokens.color(.backgroundMapControl, scheme: colorScheme), in: Circle())
+            .overlay { Circle().stroke(SRTokens.color(.borderFocus, scheme: colorScheme), lineWidth: 2) }
+            .shadow(color: SRTokens.shadowColor(scheme: colorScheme), radius: 6, y: 3)
+    }
+}
+
+private struct MapFirstCenterMarker: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(spacing: SRTokens.spacing(.one)) {
+            SRIcon(.routePin, size: .iconRegular, accessibility: .decorative)
+                .padding(SRTokens.spacing(.two))
+                .background(SRTokens.color(.backgroundMapControl, scheme: colorScheme), in: Circle())
+                .overlay { Circle().stroke(SRTokens.color(.borderFocus, scheme: colorScheme), lineWidth: 2) }
+            Circle()
+                .fill(SRTokens.color(.routePrimary, scheme: colorScheme))
+                .frame(width: 6, height: 6)
+        }
+        .shadow(color: SRTokens.shadowColor(scheme: colorScheme), radius: 6, y: 3)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private enum CreatePresentation {
+    static func title(for input: CreateInput) -> String {
+        switch input {
+        case .template: "Template"
+        case .sketch: "Sketch"
+        case .text: "Text prompt"
+        case .image: "Image"
+        case .multiline: "Multi-line"
+        }
+    }
+
+    static func icon(for input: CreateInput) -> SRIconName {
+        switch input {
+        case .template: .shapeHeart
+        case .sketch: .routeCreate
+        case .text: .shapeInitials
+        case .image: .routeMap
+        case .multiline: .routePrecision
+        }
+    }
+
+    static func title(for template: ShapeTemplate) -> String {
+        switch template {
+        case .heart: "Heart"
+        case .star: "Star"
+        case .dog: "Dog"
+        case .cat: "Cat"
+        case .fish: "Fish"
+        default: template.rawValue
+        }
+    }
+
+    static func icon(for template: ShapeTemplate) -> SRIconName {
+        switch template {
+        case .heart: .shapeHeart
+        case .star: .shapeStar
+        case .dog: .shapeDog
+        case .cat: .shapeCat
+        case .fish: .shapeFish
+        default: .shapeInitials
+        }
+    }
+
+    static func distanceLabel(_ distance: Double) -> String {
+        if distance < 1_000 { return "\(Int(distance)) m" }
+        let kilometers = distance / 1_000
+        return kilometers.rounded() == kilometers ? "\(Int(kilometers)) km" : "\(kilometers.formatted(.number.precision(.fractionLength(1)))) km"
+    }
+
+    static func distanceRangeLabel(minimum: Double, maximum: Double) -> String {
+        "\(distanceLabel(minimum))–\(distanceLabel(maximum))"
+    }
+
+    static func distanceSummary(
+        selection: CreateDistanceSelection,
+        target: Double,
+        minimum: Double,
+        maximum: Double
+    ) -> String {
+        switch selection {
+        case .preset: "\(distanceLabel(target)) target"
+        case .range: "\(distanceRangeLabel(minimum: minimum, maximum: maximum)) range"
+        }
     }
 }

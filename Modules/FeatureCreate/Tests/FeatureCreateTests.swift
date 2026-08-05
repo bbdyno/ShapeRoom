@@ -1,124 +1,49 @@
 import XCTest
-import CoreLocation
 @testable import FeatureCreate
-import AppCore
-import PurchaseKit
 import Domain
+import PurchaseKit
 import RouteCore
-import ShapeIntelligence
 
-@MainActor final class FeatureCreateTests: XCTestCase {
-    func testFreeStandardDemoGenerationHasOneCandidateAndConsumesOnlyAfterSave() async {
-        let model = makeModel()
-        model.useOfflineDemoFallback()
-        await model.generate()
-        guard case .candidates(let candidates) = model.phase else { return XCTFail("Expected candidates") }
-        XCTAssertEqual(candidates.count, 1)
-        XCTAssertTrue(candidates[0].isDemo)
-        XCTAssertEqual(model.standardRemaining, 4)
-        model.select(candidates[0])
-        let persisted = await model.persistSelectedProject()
-        XCTAssertTrue(persisted)
-        XCTAssertEqual(model.standardRemaining, 3)
+final class FeatureCreateTests: XCTestCase {
+    @MainActor
+    func testLocalProjectPersistsBeforeQuotaConsumption() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("create-projects-\(UUID())", isDirectory: true)
+        let projects = LocalRouteProjectRepository(profileScope: RouteProjectProfileScope(), storageDirectory: directory)
+        let model = CreateViewModel(
+            projects: projects,
+            quota: ProjectQuotaLedger(),
+            routePlanner: DeterministicTestRoutePlanner()
+        )
+        await model.generateLocalPreview()
+        let candidate = try XCTUnwrap(model.candidates.first)
+        model.select(candidate)
+        let saved = await model.persistSelectedProject()
+        XCTAssertNotNil(saved)
+        let persistedProjects = try await projects.projects()
+        XCTAssertEqual(persistedProjects.count, 1)
     }
 
-    func testFreePrecisionFirstPreviewHasExactlyOneCandidate() async {
-        let model = makeModel()
-        model.mode = .precision
-        model.useOfflineDemoFallback()
-        await model.generate()
-        guard case .candidates(let candidates) = model.phase else { return XCTFail("Expected candidates") }
-        XCTAssertEqual(candidates.count, 1)
-        model.select(candidates[0])
-        let persisted = await model.persistSelectedProject()
-        XCTAssertTrue(persisted)
-        await model.generate()
-        XCTAssertEqual(model.phase, .quotaExceeded(.precision))
-    }
+    @MainActor
+    func testProInputsAreContextualInsteadOfFreeFallback() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("create-inputs-\(UUID())", isDirectory: true)
+        let model = CreateViewModel(projects: LocalRouteProjectRepository(profileScope: RouteProjectProfileScope(), storageDirectory: directory), quota: ProjectQuotaLedger())
+        XCTAssertFalse(model.chooseInput(.image, proGranted: false))
+        XCTAssertEqual(model.selectedInput, .template)
 
-    func testProUsesContractCandidateRange() async {
-        let standard = makeModel(state: .pro)
-        standard.useOfflineDemoFallback()
-        await standard.generate()
-        guard case .candidates(let standardCandidates) = standard.phase else { return XCTFail("Expected candidates") }
-        XCTAssertEqual(standardCandidates.count, 3)
+        model.selectDistancePreset(10_000)
+        XCTAssertEqual(model.distanceSelection, .preset)
+        XCTAssertEqual(model.routeDistancePreference.minimumDistanceMeters, 8_000)
+        XCTAssertEqual(model.routeDistancePreference.maximumDistanceMeters, 12_000)
 
-        let precision = makeModel(state: .pro)
-        precision.mode = .precision
-        precision.useOfflineDemoFallback()
-        await precision.generate()
-        guard case .candidates(let precisionCandidates) = precision.phase else { return XCTFail("Expected candidates") }
-        XCTAssertEqual(precisionCandidates.count, 5)
-    }
-
-    func testMapCenterAndPinSourcesRemainExplicit() {
-        let model = makeModel()
-        model.updateMapCenter(.init(latitude: 37.5665, longitude: 126.9780))
-        model.setDroppedPin(.init(latitude: 37.5700, longitude: 126.9800))
-        XCTAssertEqual(model.locationSource, .pin)
-        XCTAssertEqual(model.droppedPinAnchor?.source, .droppedPin)
-    }
-
-    func testMapCenterAndPinReachRouteProviderAndRetainMapOverlay() async {
-        let routes = AnchorCapturingRouteExperience()
-        let model = makeModel(productionRoutes: routes)
-        model.locationSource = .mapCenter
-        model.updateMapCenter(.init(latitude: 37.5665, longitude: 126.9780))
-        await model.generate()
-        let centerAnchor = await routes.latestAnchor()
-        XCTAssertEqual(centerAnchor?.source, .mapCenter)
-        XCTAssertFalse(model.routeOverlays.isEmpty)
-        XCTAssertGreaterThan(model.routeOverlays[0].localPath.points.count, 1)
-
-        model.setDroppedPin(.init(latitude: 37.5700, longitude: 126.9800))
-        await model.generate()
-        let pinAnchor = await routes.latestAnchor()
-        XCTAssertEqual(pinAnchor?.source, .droppedPin)
-        XCTAssertEqual(model.mapCenter.latitude, 37.5700, accuracy: 0.000_001)
-    }
-
-    func testNoRoadCandidateProvidesActionableFailure() async {
-        let model = makeModel(productionRoutes: FailingRouteExperience())
-        model.locationSource = .mapCenter
-        await model.generate()
-        XCTAssertEqual(model.phase, .error(.noRoadRoute))
-    }
-
-    func testReceivedRoomRouteFollowDoesNotConsumeProjectQuota() async throws {
-        let capsule = try RouteCapsule(shapeID: ShapeID(), routeID: RouteID(), normalizedPath: try NormalizedPath(strokes: [try NormalizedStroke(points: [try NormalizedPoint(x: 0.1, y: 0.2), try NormalizedPoint(x: 0.9, y: 0.8)])]), estimatedDistanceMeters: 2_000)
-        let model = makeModel(receivedCapsule: capsule)
-        model.useOfflineDemoFallback()
-        await model.generate()
-        guard case .candidates(let candidates) = model.phase else { return XCTFail("Expected received route candidate") }
-        model.select(candidates[0])
-        let persisted = await model.persistSelectedProject()
-        XCTAssertTrue(persisted)
-        XCTAssertEqual(model.standardRemaining, 4)
-        XCTAssertTrue(model.isFollowingReceivedRoute)
-    }
-
-    private func makeModel(state: PurchaseState = .free, receivedCapsule: RouteCapsule? = nil, productionRoutes: any RouteExperienceProviding = DemoRouteExperience()) -> CreateViewModel {
-        let suite = "FeatureCreateTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        let ledger = ProjectQuotaLedger(defaults: defaults, namespace: "quota")
-        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-projects.json")
-        return CreateViewModel(productionRoutes: productionRoutes, quotaLedger: ledger, projects: RouteProjectRepository(fileURL: fileURL), purchaseState: state, receivedCapsule: receivedCapsule)
+        model.selectDistanceRange(minimum: 3_000, maximum: 5_000)
+        XCTAssertEqual(model.distanceSelection, .range)
+        XCTAssertEqual(model.routeDistancePreference.minimumDistanceMeters, 3_000)
+        XCTAssertEqual(model.routeDistancePreference.maximumDistanceMeters, 5_000)
     }
 }
 
-private actor AnchorCapturingRouteExperience: RouteExperienceProviding {
-    private var anchor: RouteLocationAnchor?
-
-    func generateCandidates(anchor: RouteLocationAnchor, shapeSpec: ShapeSpec, shapeLabel: String, mode: CreateProjectMode, candidateLimit: Int) async throws -> [GeneratedRoute] {
-        self.anchor = anchor
-        return try await DemoRouteExperience().generateCandidates(anchor: anchor, shapeSpec: shapeSpec, shapeLabel: shapeLabel, mode: mode, candidateLimit: candidateLimit)
-    }
-
-    func latestAnchor() -> RouteLocationAnchor? { anchor }
-}
-
-private struct FailingRouteExperience: RouteExperienceProviding {
-    func generateCandidates(anchor: RouteLocationAnchor, shapeSpec: ShapeSpec, shapeLabel: String, mode: CreateProjectMode, candidateLimit: Int) async throws -> [GeneratedRoute] {
-        throw RoutePlanningIssue.noCandidate
+private struct DeterministicTestRoutePlanner: MapRoutePlanning {
+    func generate(_ request: RouteGenerationRequest, context: RoutePlanningContext) async throws -> [RouteCandidate] {
+        try await SyntheticRouteProvider(context: context).generate(request)
     }
 }

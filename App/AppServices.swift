@@ -1,206 +1,213 @@
-import Foundation
-import CryptoKit
 import CloudData
 import Domain
-import FeatureAccount
+import FeatureCreate
+import FeatureResult
 import FeatureRooms
+import Foundation
 import MemberData
-import PublishedResultKit
+import PurchaseKit
 import RoomData
+import RouteCore
 
-enum AppPublicationRoutingError: Error { case noCloudRepository, noAcceptedShare }
+/// App-only bridge between the local profile model and CloudData's typed, opaque room projection.
+/// CloudData never imports MemberData.
+struct CloudUserProfileRepositoryAdapter: CloudUserProfileRepository {
+    let store: CloudProfileProjectionStore
+    let account: CloudAccountScope
 
-actor AcceptedShareZoneStore {
-    private struct Entry: Codable { let roomID: UUID; let zone: AcceptedShareZoneReference }
-    private let key = "shaperoom.acceptedShareZone.v1"
-    private let defaults: UserDefaults
-    private var zones: [UUID: AcceptedShareZoneReference]
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        let entries = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
-        zones = Dictionary(uniqueKeysWithValues: entries.map { ($0.roomID, $0.zone) })
+    func saveProjection(_ projection: CloudProfileProjection) async throws {
+        let roomProjection = try RoomProfileProjection(
+            opaqueProfileID: projection.opaqueProfileID,
+            nickname: projection.nickname,
+            avatarStyle: roomAvatar(for: projection.avatarStyle),
+            language: projection.language
+        )
+        let scope = try RoomLocalProfileScope(opaqueValue: projection.opaqueProfileID)
+        await store.save(roomProjection, for: scope, account: account)
     }
-    func remember(_ value: AcceptedShareZoneReference, roomID: UUID) {
-        zones[roomID] = value
-        let entries = zones.map { Entry(roomID: $0.key, zone: $0.value) }
-        if let data = try? JSONEncoder().encode(entries) { defaults.set(data, forKey: key) }
+
+    func clearProjection(opaqueProfileID: String) async throws {
+        let scope = try RoomLocalProfileScope(opaqueValue: opaqueProfileID)
+        await store.clear(profile: scope, account: account)
     }
-    func zone(for roomID: UUID) -> AcceptedShareZoneReference? { zones[roomID] }
-    func allZones() -> [AcceptedShareZoneReference] { Array(Set(zones.values)) }
-    func clear() {
-        zones.removeAll()
-        defaults.removeObject(forKey: key)
+
+    private func roomAvatar(for avatar: LocalAvatarStyle) -> RoomAvatarStyle {
+        switch avatar {
+        case .heart, .star: .spark
+        case .dog, .cat: .leaf
+        case .fish: .wave
+        case .initials: .orbit
+        }
     }
 }
 
-struct AcceptedRoomShareContext {
-    let roomID: UUID
-    let zone: AcceptedShareZoneReference
-}
+/// FeatureRooms sees only this narrow protocol. It cannot substitute a local social repository
+/// when iCloud is unavailable because every mutation reaches the CloudData repository first.
+actor AppRoomExperience: RoomExperienceProviding {
+    private let repository: CloudKitRoomRepository
+    private let accessGate: CloudRoomAccessGate
+    private let profiles: LocalProfileService
+    private let projections: any CloudUserProfileRepository
+    private let routeProjects: any RouteProjectRepository
 
-/// Converts a private authentication subject into a separate, opaque social identity.
-/// The Apple credential subject never enters RoomData or CloudData payloads.
-struct AppRoomMemberSession: RoomMemberSessionProviding {
-    let sessions: MemberSessionService
+    init(
+        repository: CloudKitRoomRepository,
+        accessGate: CloudRoomAccessGate,
+        profiles: LocalProfileService,
+        projections: any CloudUserProfileRepository,
+        routeProjects: any RouteProjectRepository
+    ) {
+        self.repository = repository
+        self.accessGate = accessGate
+        self.profiles = profiles
+        self.projections = projections
+        self.routeProjects = routeProjects
+    }
 
-    func currentIdentity() async -> RoomMemberSessionIdentity? {
-        guard let profile = try? await sessions.restore() else { return nil }
-        if profile.signInMethod == .demo {
-            let fixtureHost = UUID(uuidString: "8DBD3D59-4BB7-49A1-B8C1-000000000001")!
-            return try? RoomMemberSessionIdentity(
-                memberID: RoomMemberID(rawValue: fixtureHost),
-                profileID: fixtureHost.uuidString.lowercased(),
-                initials: "DR"
+    func accessState() async -> RoomAccessState {
+        await accessGate.state(for: .refresh)
+    }
+
+    func rooms() async throws -> [RoomSummary] {
+        var summaries: [RoomSummary] = []
+        for room in try await repository.rooms() {
+            let challenge = try? await repository.challenge(roomID: room.id)
+            summaries.append(
+                RoomSummary(
+                    id: room.id,
+                    title: room.title,
+                    memberCount: room.members.count,
+                    challengeState: challenge?.state
+                )
             )
         }
-        let digest = SHA256.hash(data: Data("io.shaperoom.social.v1|\(profile.id.rawValue)".utf8))
-        var bytes = Array(digest.prefix(16))
-        bytes[6] = (bytes[6] & 0x0f) | 0x40
-        bytes[8] = (bytes[8] & 0x3f) | 0x80
-        let uuid = UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
-        let initials = profile.displayName
-            .split(separator: " ")
-            .prefix(2)
-            .compactMap(\.first)
-            .map(String.init)
-            .joined()
-            .uppercased()
-        return try? RoomMemberSessionIdentity(
-            memberID: RoomMemberID(rawValue: uuid),
-            profileID: uuid.uuidString.lowercased(),
-            initials: initials.isEmpty ? "SR" : initials
+        return summaries
+    }
+
+    func createRoom(title: String) async throws -> RoomSummary {
+        guard await accessState() == .ready else { throw RoomDataError.iCloudUnavailable }
+        guard let profile = try await profiles.load(), profile.onboardingCompleted else { throw RoomDataError.invalidMember }
+        try await projections.saveProjection(CloudProfileProjection(profile: profile))
+        let projection = try RoomProfileProjection(
+            opaqueProfileID: profile.id.rawValue.uuidString.lowercased(),
+            nickname: profile.nickname,
+            avatarStyle: profile.avatarStyle == .fish ? .wave : .orbit,
+            language: profile.preferredLanguage.roomLanguageCode
         )
-    }
-}
-
-/// Keeps private-room cache files isolated by the opaque social profile ID. Production
-/// accounts start empty; deterministic seeded content is available only in explicit Demo.
-actor MemberScopedRoomRepository: RoomRepository, RoomSensitiveStateClearing {
-    private let session: any RoomMemberSessionProviding
-    private let directory: URL
-    private let usesDemoFixture: Bool
-    private var repositories: [String: LocalRoomRepository] = [:]
-
-    init(session: any RoomMemberSessionProviding, directory: URL, usesDemoFixture: Bool) {
-        self.session = session
-        self.directory = directory
-        self.usesDemoFixture = usesDemoFixture
+        let memberID = RoomMemberID(rawValue: profile.id.rawValue)
+        let member = RoomMember(id: memberID, projection: projection, role: .host)
+        let existing = try await repository.rooms()
+        let room = try PrivateRoom(id: RoomID(), title: title, hostID: memberID, members: [member])
+        let saved = try await repository.create(room, quota: RoomQuota(isPro: false, activeRooms: existing.count))
+        return RoomSummary(id: saved.id, title: saved.title, memberCount: saved.members.count, challengeState: nil)
     }
 
-    func rooms() async throws -> [PrivateRoom] { try await current().rooms() }
-    func invitation(_ invitation: RoomInvitation) async throws -> PrivateRoom { try await current().invitation(invitation) }
-    func create(_ room: PrivateRoom, quota: RoomQuota) async throws -> PrivateRoom { try await current().create(room, quota: quota) }
-    func join(roomID: RoomID, member: RoomMember) async throws -> PrivateRoom { try await current().join(roomID: roomID, member: member) }
-    func saveChallenge(_ challenge: RoomChallenge, expected: RoomRevision) async throws -> PrivateRoom { try await current().saveChallenge(challenge, expected: expected) }
-    func challenge(roomID: RoomID) async throws -> RoomChallenge? { try await current().challenge(roomID: roomID) }
-    func submit(_ completion: NormalizedCompletion, expected: RoomRevision) async throws -> RoomSyncResult { try await current().submit(completion, expected: expected) }
-    func react(_ reaction: RoomReaction, expected: RoomRevision) async throws -> RoomSyncResult { try await current().react(reaction, expected: expected) }
-    func recap(roomID: RoomID) async throws -> RoomRecap { try await current().recap(roomID: roomID) }
-    func report(memberID: RoomMemberID, roomID: RoomID) async throws { try await current().report(memberID: memberID, roomID: roomID) }
-    func block(memberID: RoomMemberID) async throws { try await current().block(memberID: memberID) }
-    func mergeRemoteRooms(_ rooms: [PrivateRoom]) async throws { try await current().mergeRemoteRooms(rooms) }
-    func mergeRemoteChallenges(_ challenges: [RoomChallenge]) async throws { try await current().mergeRemoteChallenges(challenges) }
-    func mergeRemoteCompletions(_ completions: [NormalizedCompletion]) async throws { try await current().mergeRemoteCompletions(completions) }
-    func mergeRemoteReactions(_ reactions: [RoomReaction]) async throws { try await current().mergeRemoteReactions(reactions) }
-
-    func clearSensitiveState(for event: RoomSensitiveStateEvent) async throws {
-        for repository in repositories.values { try await repository.clearSensitiveState(for: event) }
-        repositories.removeAll()
-        if FileManager.default.fileExists(atPath: directory.path) {
-            try FileManager.default.removeItem(at: directory)
+    func shareableRoutes() async throws -> [RoomShareableRoute] {
+        try await routeProjects.projects().map { project in
+            RoomShareableRoute(
+                id: project.id,
+                shapeName: project.shapeSpec.template?.rawValue.capitalized ?? "Custom shape",
+                distanceMeters: project.selectedCandidate.estimatedDistanceMeters
+            )
         }
     }
 
-    private func current() async throws -> LocalRoomRepository {
-        guard let identity = await session.currentIdentity() else { throw RoomDataError.authenticationRequired }
-        let key = identity.profileID
-        if let cached = repositories[key] { return cached }
-        let fileURL = try RoomRepositoryFactory.accountFileURL(forSocialProfileID: key, baseDirectory: directory)
-        let repository = usesDemoFixture
-            ? RoomRepositoryFactory.localSeeded(fileURL: fileURL)
-            : LocalRoomRepository(fileURL: fileURL)
-        repositories[key] = repository
-        return repository
+    func shareRoute(_ routeID: RouteProjectID, to roomID: RoomID) async throws {
+        guard await accessState() == .ready else { throw RoomDataError.iCloudUnavailable }
+        guard let profile = try await profiles.load(), profile.onboardingCompleted else { throw RoomDataError.invalidMember }
+        guard let project = try await routeProjects.projects().first(where: { $0.id == routeID }) else {
+            throw DomainError.invalidProject
+        }
+        guard let room = try await repository.rooms().first(where: { $0.id == roomID }) else {
+            throw RoomDataError.invalidRoom
+        }
+        let existing = try await repository.challenge(roomID: roomID)
+        guard existing == nil || existing?.state == .archived else { throw RoomDataError.invalidChallenge }
+        let challenge = try RoomChallenge(
+            id: ChallengeID(),
+            roomID: roomID,
+            shapeSpec: project.shapeSpec,
+            revealMode: .blind,
+            guestRoutePass: .notGranted
+        )
+        _ = try await repository.saveChallenge(
+            challenge,
+            by: RoomMemberID(rawValue: profile.id.rawValue),
+            expected: room.revision
+        )
+    }
+
+    func refresh() async throws {
+        guard await accessState() == .ready else { throw RoomDataError.iCloudUnavailable }
+        _ = try await repository.rooms()
+    }
+
+    func clearLocalSensitiveState() async {
+        await repository.clearRoomSensitiveData()
     }
 }
 
 @MainActor
 struct AppServices {
-    let roomRepository: any RoomRepository
-    let roomExperience: RepositoryRoomExperience
-    let cloudRepository: CloudKitRoomRepository?
-    let acceptedShareZoneStore: AcceptedShareZoneStore
-    let accountModel: AccountViewModel
-    let memberSession: AppRoomMemberSession
-    private let localRoomRepository: MemberScopedRoomRepository
-    private let sensitiveFileURLs: [URL]
+    let profileService: LocalProfileService
+    let routeProjects: any RouteProjectRepository
+    let quotaLedger: ProjectQuotaLedger
+    let rooms: any RoomExperienceProviding
+    let results: ResultTimelineViewModel
+    let purchaseProvider: any PurchaseProviding
+    private let roomExperience: AppRoomExperience
+    private let localDataDirectory: URL
 
     static func live() -> AppServices {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let memberFileURL = base.appendingPathComponent("ShapeRoom/member.json")
-        let privateRoomsDirectory = base.appendingPathComponent("ShapeRoom/PrivateRooms", isDirectory: true)
-        if ProcessInfo.processInfo.arguments.contains("-SRResetMemberState") {
-            try? FileManager.default.removeItem(at: memberFileURL)
-            try? FileManager.default.removeItem(at: privateRoomsDirectory)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let directory = support.appendingPathComponent("ShapeRoom", isDirectory: true)
+        let defaults = UserDefaults.standard
+        let installationID: UUID
+        if let stored = defaults.string(forKey: "io.shaperoom.local-installation"), let uuid = UUID(uuidString: stored) {
+            installationID = uuid
+        } else {
+            let uuid = UUID()
+            defaults.set(uuid.uuidString.lowercased(), forKey: "io.shaperoom.local-installation")
+            installationID = uuid
         }
-        let memberStore = LocalMemberRepository(fileURL: memberFileURL)
-        let memberService = MemberSessionService(sessions: memberStore, profiles: memberStore)
-        let demoEnabled = ProcessInfo.processInfo.arguments.contains("-SRDemoAccount")
-        let accountModel = AccountViewModel(
-            service: memberService,
-            apple: AppleSignInAuthenticator(),
-            demo: ExplicitDemoAccountAuthenticator(enabled: demoEnabled)
+
+        let profileRepository = FileLocalProfileRepository(fileURL: directory.appendingPathComponent("local-profile.json"))
+        let profileService = LocalProfileService(repository: profileRepository)
+        let routeProjects = LocalRouteProjectRepository(
+            profileScope: RouteProjectProfileScope(rawValue: installationID),
+            storageDirectory: directory
         )
-        let memberSession = AppRoomMemberSession(sessions: memberService)
-        let local = MemberScopedRoomRepository(
-            session: memberSession,
-            directory: privateRoomsDirectory,
-            usesDemoFixture: demoEnabled && ProcessInfo.processInfo.arguments.contains("-SRDemoFixture")
+        let resultRepository = FileLocalResultTimelineRepository(fileURL: directory.appendingPathComponent("local-results.json"))
+        let resultModel = ResultTimelineViewModel(repository: resultRepository)
+        let configuration = try! CloudDataConfiguration(containerIdentifier: "iCloud.io.shaperoom.app")
+        let account = try! CloudAccountScope(opaqueValue: "local-\(installationID.uuidString.lowercased())")
+        let transport = AppleCloudKitTransport(configuration: configuration)
+        let accessGate = CloudRoomAccessGate(transport: transport)
+        let localRooms = LocalRoomRepository(accessGate: accessGate)
+        let cloudRooms = CloudKitRoomRepository(local: localRooms, transport: transport, account: account)
+        let projectionAdapter = CloudUserProfileRepositoryAdapter(store: CloudProfileProjectionStore(), account: account)
+        let roomExperience = AppRoomExperience(
+            repository: cloudRooms,
+            accessGate: accessGate,
+            profiles: profileService,
+            projections: projectionAdapter,
+            routeProjects: routeProjects
         )
-        let acceptedShareZoneStore = AcceptedShareZoneStore()
-        let cloudQueueURL = base.appendingPathComponent("ShapeRoom/cloud-record-queue.json")
-        let publicationQueueURL = base.appendingPathComponent("ShapeRoom/cloud-publication-intents.json")
-        if ProcessInfo.processInfo.arguments.contains("-SRDisableExternalServices") {
-            let experience = RepositoryRoomExperience(repository: local, memberSession: memberSession)
-            return AppServices(roomRepository: local, roomExperience: experience, cloudRepository: nil, acceptedShareZoneStore: acceptedShareZoneStore, accountModel: accountModel, memberSession: memberSession, localRoomRepository: local, sensitiveFileURLs: [cloudQueueURL, publicationQueueURL])
-        }
-        guard let configuration = try? CloudDataConfiguration(containerIdentifier: "iCloud.io.shaperoom.app") else {
-            let experience = RepositoryRoomExperience(repository: local, memberSession: memberSession)
-            return AppServices(roomRepository: local, roomExperience: experience, cloudRepository: nil, acceptedShareZoneStore: acceptedShareZoneStore, accountModel: accountModel, memberSession: memberSession, localRoomRepository: local, sensitiveFileURLs: [cloudQueueURL, publicationQueueURL])
-        }
-        let cloudQueue = FileCloudRecordMutationQueue(fileURL: cloudQueueURL)
-        let publicationQueue = FilePublishedResultMutationQueue(fileURL: publicationQueueURL)
-        let repository = CloudKitRoomRepository(local: local, client: AppleCloudKitClient(configuration: configuration), publicationQueue: publicationQueue, recordQueue: cloudQueue, acceptedShareZone: { roomID in
-            await acceptedShareZoneStore.zone(for: roomID.rawValue)
-        })
-        let experience = RepositoryRoomExperience(repository: repository, createShare: { roomID in
-            let reference = try await repository.makeShare(for: roomID)
-            return reference.shareURL ?? reference.opaqueHandle
-        }, memberSession: memberSession)
-        return AppServices(roomRepository: repository, roomExperience: experience, cloudRepository: repository, acceptedShareZoneStore: acceptedShareZoneStore, accountModel: accountModel, memberSession: memberSession, localRoomRepository: local, sensitiveFileURLs: [cloudQueueURL, publicationQueueURL])
+        return AppServices(
+            profileService: profileService,
+            routeProjects: routeProjects,
+            quotaLedger: ProjectQuotaLedger(namespace: "shaperoom.\(installationID.uuidString.lowercased())"),
+            rooms: roomExperience,
+            results: resultModel,
+            purchaseProvider: UnavailablePurchaseProvider(),
+            roomExperience: roomExperience,
+            localDataDirectory: directory
+        )
     }
 
-    func refreshRooms() async {
-        try? await cloudRepository?.refreshLocalFromCloud()
-        for zone in await acceptedShareZoneStore.allZones() {
-            _ = try? await cloudRepository?.refreshLocalFromAcceptedShare(zone)
-        }
-    }
-    func rememberAcceptedShare(_ context: AcceptedRoomShareContext) async {
-        await acceptedShareZoneStore.remember(context.zone, roomID: context.roomID)
-        _ = try? await cloudRepository?.refreshLocalFromAcceptedShare(context.zone)
-    }
-    func handleSessionEnd(_ event: RoomSensitiveStateEvent) async {
-        try? await localRoomRepository.clearSensitiveState(for: event)
-        await acceptedShareZoneStore.clear()
-        for fileURL in sensitiveFileURLs { try? FileManager.default.removeItem(at: fileURL) }
-    }
-    func publish(_ approved: ApprovedPublishedShapeResult) async throws {
-        guard let cloudRepository else { throw AppPublicationRoutingError.noCloudRepository }
-        if let zone = await acceptedShareZoneStore.zone(for: approved.result.roomID.rawValue) {
-            _ = try await cloudRepository.publish(approved, to: zone)
-        } else {
-            _ = try await cloudRepository.publishAsOwner(approved)
-        }
+    func resetLocalData() async {
+        try? await profileService.reset()
+        await roomExperience.clearLocalSensitiveState()
+        try? FileManager.default.removeItem(at: localDataDirectory)
     }
 }
