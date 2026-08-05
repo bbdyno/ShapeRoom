@@ -1,0 +1,12 @@
+PASS source syntax and iOS focused typecheck
+PASS legacy API bridge compilation (expected deprecation warnings only)
+PASS DesignSystem test source syntax parsing
+PASS asset manifest count 36
+PASS font manifest count 3
+PASS 36 imagesets / 216 unique alpha PNGs / Contents references / dimensions / manifest hashes
+PASS sha256sums for 221 immutable resource files
+PASS pinned font binary and OFL source comparisons and PostScript extraction
+PASS scoped diff check and product-symbol source scan
+PASS AppIcon catalog JSON, 1024px PNG signature, opaque alpha check, and iOS actool compilation
+PASS ROOT serialized Tuist generation and ShapeRoom app-target build; bundle Info.plist names AppIcon and the exact three UIAppFonts paths
+PASS current-T1 manifest and generic read-only proof integrity after removing the parent surface accessibility identifier

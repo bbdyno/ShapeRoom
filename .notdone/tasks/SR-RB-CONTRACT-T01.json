@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-CONTRACT-T01",
+  "parent_goal_id": "SR-REBUILD-003",
+  "status": "PASS",
+  "dependencies": [],
+  "command": "scripts/verification/scan_rebuild_contracts.sh --contracts-only",
+  "verification_commands": [
+    "scripts/verification/scan_rebuild_contracts.sh --contracts-only",
+    "jq -e '.goal_id == \"SR-REBUILD-003\" and .external_evidence_required == true and (.allowed_final_states | length == 4)' .notdone/contracts/SR-REBUILD-003.completion.json",
+    "git diff --check"
+  ],
+  "allowed_paths": [
+    "Documentation/Contracts/**",
+    "Documentation/Product/**",
+    "Documentation/Design/**",
+    ".notdone/requests/SR-REBUILD-003.md",
+    ".notdone/goals/SR-REBUILD-003.json",
+    ".notdone/contracts/SR-REBUILD-003.completion.json",
+    "scripts/verification/scan_rebuild_contracts.sh",
+    ".notdone/proofs/SR-RB-CONTRACT-T01/**"
+  ],
+  "required_verifier": "CONTRACT_REVIEWER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-RB-CONTRACT-T01"
+}

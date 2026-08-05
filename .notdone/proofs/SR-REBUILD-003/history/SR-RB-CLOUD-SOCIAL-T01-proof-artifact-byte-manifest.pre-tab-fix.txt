@@ -1,0 +1,3 @@
+Preserved before generic Harness manifest repair on 2026-08-06.
+
+The prior SR-RB-CLOUD-SOCIAL-T01 proof artifact manifest used literal backslash-t separators, so the current generic Harness rejected its records as invalid. The prior file is recoverable from the T1 proof history and this marker; it was replaced only to change separators to actual tab bytes. No owned product/config source was changed.

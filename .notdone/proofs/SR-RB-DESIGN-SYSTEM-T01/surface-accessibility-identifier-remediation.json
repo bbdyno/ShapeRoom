@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-DESIGN-SYSTEM-T01",
+  "t1_manifest_sha256": "e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd",
+  "t1_aggregate_sha256": "7b7cf7e7bb28d92edf4473249dc40563f676dfe63b760ca806c8f74e18ad9726",
+  "source": {
+    "path": "Modules/DesignSystem/Sources/Components/SRProductChrome.swift",
+    "sha256": "04ba1a38f0a7c1bc3f2ad1c73b8a728a6fea79a4f08b6d4df403d98831def795",
+    "removed_parent_identifier": "surface.<mode>",
+    "preserved_leaf_identifier_expression": "item.destination?.accessibilityIdentifier ?? tab.<id>"
+  },
+  "reason": "The parent SRSurfaceChrome accessibility identifier replaced the descendant tab identifier in the live accessibility tree.",
+  "focused_ui_observation_from_root": {
+    "initial_checks_passed": 3,
+    "final_tab_identifier_check_passed": 1,
+    "total_focused_checks_passed": 4
+  },
+  "refresh_scope": "Proof-only: no app build or test command was rerun after the one-line source removal."
+}

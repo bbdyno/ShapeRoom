@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-IOS-APP-T01",
+  "captured_before_first_write": true,
+  "t0_manifest_sha256": "4ff36e0c630e57168fd3bba351241a4b02568c867ceffa182b7e9c914c39a140",
+  "dependency_t1_manifest_sha256": {
+    "SR-RB-DESIGN-SYSTEM-T01": "e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd",
+    "SR-RB-ROUTE-CORE-T01": "eb591351f0cdf1417609b43c721ec6b6344722552fc4d87b18c20c1e35daf3a8",
+    "SR-RB-CLOUD-SOCIAL-T01": "2be72dd72ed21497d672a22c3c736172d062ec52af5922339ba6b8e0f8756268",
+    "SR-RB-PURCHASE-T01": "b30f2d8b257c14b73f7871a6203c64191ddd2e49926078709e92380f3ff1cbb9",
+    "SR-RB-HARNESS-T01": "292d0ad6d607934ab15df64f271eb829a34ab5cb0e69dd2da072074f8199e566"
+  },
+  "uiappfonts_handoff_sha256": "bab00f0a530a96239d496c4d02db185e57dfe926b0ecd795b4a8c513bad2b075",
+  "source_identity_policy": "BYTE_MANIFESTS_ARE_AUTHORITY"
+}

@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-PURCHASE-T01",
+  "verified_source_snapshot": "T1",
+  "free_limits": {
+    "standard_projects_per_cycle": 4,
+    "precision_preview_lifetime": 1,
+    "basic_refinements_per_standard_project": 3,
+    "active_hosted_rooms": 1
+  },
+  "pro_limits": {
+    "standard_projects_per_cycle": 60,
+    "precision_projects_per_cycle": 30,
+    "active_hosted_rooms": 10,
+    "guest_pass_hosting": "unbounded_auditable"
+  },
+  "paywall_triggers": [
+    "fifth Free Standard save",
+    "Precision after lifetime Preview",
+    "natural-language/image/multiline input",
+    "Fork",
+    "second active room",
+    "scheduled/repeating/Guest Pass host mission",
+    "advanced recap",
+    "custom distance, expanded Canvas Finder, anchor lock, segment regeneration, AFTERPACE export"
+  ],
+  "never_paywall": [
+    "first launch",
+    "onboarding",
+    "received Follow",
+    "invitation acceptance and participation",
+    "HealthKit connection",
+    "basic completion",
+    "privacy and safety",
+    "restore",
+    "manage subscription",
+    "Guest Pass participation"
+  ],
+  "dismissal": "PaywallIntent retains an opaque initiating context; PurchaseKit never replays an initiating mutation."
+}

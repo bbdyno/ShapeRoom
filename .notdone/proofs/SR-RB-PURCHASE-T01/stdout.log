@@ -1,0 +1,5 @@
+PASS purchase-policy-static-check
+PASS purchase-quota-runtime-smoke 4-5-8-pro-unlimited-rollback
+
+{"command":"verify-task-manifest","goal_id":"SR-REBUILD-003","head_context":"700143c7e854c8164285264bcc360339e3eecf3e","manifest":".notdone/proofs/SR-RB-PURCHASE-T01/T1-owned.json","result":"PASS","schema_version":1,"source_identity":"BYTE_MANIFESTS_ARE_AUTHORITY","task_id":"SR-RB-PURCHASE-T01"}
+{"command":"inspect-proof","downstream_s1_c1_required":false,"goal_id":"SR-REBUILD-003","head_context":"700143c7e854c8164285264bcc360339e3eecf3e","proof_path":".notdone/proofs/SR-RB-PURCHASE-T01/final-status.txt","read_only":true,"result":"PASS","schema_version":1,"source_identity":"BYTE_MANIFESTS_ARE_AUTHORITY","t1_manifest":".notdone/proofs/SR-RB-PURCHASE-T01/T1-owned.json","task_id":"SR-RB-PURCHASE-T01"}

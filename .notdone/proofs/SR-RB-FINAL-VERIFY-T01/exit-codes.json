@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "verify_master_readonly": 0,
+  "inspect_test_automation_proof": 0,
+  "inspect_ios_app_proof": 0,
+  "verify_master": 0,
+  "git_diff_check": 0
+}

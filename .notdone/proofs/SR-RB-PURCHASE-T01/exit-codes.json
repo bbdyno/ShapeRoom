@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-PURCHASE-T01",
+  "verified_source_snapshot": "T1",
+  "commands": [
+    {
+      "name": "focused_ios_source_typecheck",
+      "command": "xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios18.0-simulator -typecheck Modules/PurchaseKit/Sources/*.swift",
+      "exit_code": 0,
+      "result": "PASS",
+      "note": "One expected deprecation warning only."
+    },
+    {
+      "name": "focused_purchase_tests_parse",
+      "command": "swiftc -parse Modules/PurchaseKit/Tests/PurchaseKitTests.swift",
+      "exit_code": 0,
+      "result": "PASS"
+    },
+    {
+      "name": "focused_observer_single_owner_xctest",
+      "command": "xcodebuild -workspace ShapeRoom.xcworkspace -scheme ShapeRoom -destination platform=iOS Simulator,id=000BF6A4-9373-468D-B9AC-0F8A312B08C5 -only-testing:PurchaseKitTests/PurchaseKitTests/testObserverUsesSingleOwnerAndProcessesDuplicateAndOutOfOrderUpdatesOnce test",
+      "exit_code": 0,
+      "result": "PASS",
+      "log": "focused-observer-xctest.log"
+    },
+    {
+      "name": "purchase_policy_static_check",
+      "command": "See purchase-policy-static-check.txt",
+      "exit_code": 0,
+      "result": "PASS"
+    },
+    {
+      "name": "purchase_quota_runtime_smoke",
+      "command": "Compile and run PurchaseQuotaRuntimeSmoke.swift with -D PURCHASEKIT_RUNTIME_SMOKE",
+      "exit_code": 0,
+      "result": "PASS",
+      "boundaries": ["4 Free", "5th blocked", "8 reconciled clamp", "Pro 52", "unbounded Guest Pass", "rollback"]
+    },
+    {
+      "name": "read_only_t1_harness_verification",
+      "command": "Harness/shaperoom-harness verify-task-manifest --goal SR-REBUILD-003 --task-manifest .notdone/proofs/SR-RB-PURCHASE-T01/T1-owned.json --read-only",
+      "exit_code": 0,
+      "result": "PASS",
+      "t1_aggregate_sha256": "d3e502d3be92bd0e3b17e499711ae44c478b71164be3e5174f79c192657969a1"
+    },
+    {
+      "name": "read_only_generic_proof_inspection",
+      "command": "Harness/shaperoom-harness inspect-proof --goal SR-REBUILD-003 --task SR-RB-PURCHASE-T01 --task-manifest .notdone/proofs/SR-RB-PURCHASE-T01/T1-owned.json --read-only",
+      "exit_code": 0,
+      "result": "PASS"
+    },
+    {
+      "name": "tuist_generation_and_bootstrap",
+      "result": "NOT_RUN",
+      "reason": "Deferred to ROOT serialized full-project verification."
+    }
+  ]
+}

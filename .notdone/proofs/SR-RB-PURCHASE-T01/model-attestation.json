@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "agent_name": "PURCHASE_WORKER",
+  "task_id": "SR-RB-PURCHASE-T01",
+  "requested_model": "gpt-5.6-terra",
+  "requested_reasoning": "xhigh",
+  "resolved_model": "gpt-5.6-terra",
+  "resolved_reasoning": "xhigh",
+  "plan_mode": "PLAN_MODE_COMPATIBILITY_FALLBACK",
+  "sandbox_mode": "workspace-write",
+  "independent_verifier": "gpt-5.6-sol/xhigh/read-only",
+  "human_verification": false,
+  "shared_context_snapshot": "S0",
+  "verified_source_snapshot": "T1",
+  "t1_aggregate_sha256": "d3e502d3be92bd0e3b17e499711ae44c478b71164be3e5174f79c192657969a1"
+}

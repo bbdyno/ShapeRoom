@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-DESIGN-SYSTEM-T01",
+  "font_manifest_sha256": "b2ce51a4a21b77c546dab648a1d787756dd664720cc18115a9d51066816b4d8b",
+  "pinned_google_fonts_commit": "b7b1d76caa907473438546739b2ce3a92631adc3",
+  "source_binary_license_hash_validation": "PASS",
+  "postscript_extraction": "PASS",
+  "font_files": 3,
+  "license_files": 2,
+  "serialized_app_bundle_configuration": "PASS: ShapeRoom.app Info.plist contains the exact three UIAppFonts paths.",
+  "app_process_registration": "PENDING_IOS_APP_HANDOFF",
+  "completion_gate": "NOT_PASSED_UNTIL_SR_RB_IOS_APP_T01_REGISTERS_UIAPPFONTS_AND_PROVES_EVERY_RECORDED_POSTSCRIPT_NAME",
+  "safe_runtime_behavior": "SRTypographyResolver defaults to semantic system fallback without a passed app-process registration result."
+}

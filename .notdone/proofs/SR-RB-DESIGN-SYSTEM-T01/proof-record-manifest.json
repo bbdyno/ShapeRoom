@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-DESIGN-SYSTEM-T01",
+  "t1_manifest_sha256": "e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd",
+  "self_excluded": true,
+  "recorded_before_sol_review": true,
+  "records": [
+    {"path":"T0-owned.json","bytes":932,"sha256":"8617968913f6e1bb9ca0237da052c0627d7d82cb9a4fd33dc482afeecda30c82"},
+    {"path":"T1-owned.json","bytes":49163,"sha256":"e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd"},
+    {"path":"T1-owned.pre-AppIcon.json","bytes":48803,"sha256":"37fc16ee43bed4603da0c913f7a3630fa1e5004a5852a91a5fcaf9bc114dda83"},
+    {"path":"T1-owned.pre-G0-marker-fix.json","bytes":49163,"sha256":"050086059e72ce38269f2efa46d5a8fc8abe0dd5c86a0edd0ee1eff307ed66cb"},
+    {"path":"app-icon-audit.pre-t1-refreeze.json","bytes":1727,"sha256":"f200261854eff6331cfa783d5d98cd81c83316a5d78fa938fe46c13097f0fd58"},
+    {"path":"asset-audit.json","bytes":1232,"sha256":"69861df7e115969785105674e25624b0beff78b42b26ff0ae204e8e876a4b873"},
+    {"path":"changed-files.txt","bytes":789,"sha256":"5c057a085264f7ca302d69e871f3ba2d8e8a59627de63e99d7cb5d8e77cd6584"},
+    {"path":"exit-codes.json","bytes":742,"sha256":"45b4cd90f652a0d645823e1794b389f84788bf23866772bc36b16eb6489bd105"},
+    {"path":"final-status.txt","bytes":31,"sha256":"fd80b47403b843305ee492524f1e6c2e39c128d84cb3904e603565f390496562"},
+    {"path":"font-registration-gate.json","bytes":798,"sha256":"4874676590a6e4fe6fefb682ddd030c5dc057982f6653b9ec75fbfd65721e5e9"},
+    {"path":"handoff.md","bytes":794,"sha256":"72ffbd1c65f9ecdb186de14ddaa76f47361a3fa2632528c7cee620284292d1c4"},
+    {"path":"input-hashes.json","bytes":461,"sha256":"cb60d0263833fcac869aaee8186e67245d8c5078cb0c33ebe48821877094aedb"},
+    {"path":"liquid-fallback-mode-matrix.json","bytes":645,"sha256":"41b0cd563ada2ca6ba345cb010b8b4e421b8076905d5867f2e2f94ab62778c17"},
+    {"path":"model-attestation.json","bytes":674,"sha256":"f7d38c4f739e9eb25f954367a3cb9481f709a65c02abfd7cb9a492a0733f55a4"},
+    {"path":"owned-source-diff-t0-t1.txt","bytes":692,"sha256":"c4f835ff85f11053ede2bc20f109c7c50594ac025a87cd2c765a5f5966e2700b"},
+    {"path":"self-verification.md","bytes":1518,"sha256":"b8028a61b2fecbba7a379c447657b4cbc87f6bc3111eaf5ca367a52fdb4d7329"},
+    {"path":"serialized-app-build.json","bytes":1334,"sha256":"891c759d9b760db4345c2e40fc9de8bfaa3703de8866bce4692b8f392893e895"},
+    {"path":"stderr.log","bytes":606,"sha256":"091752620acc4ab52176a01814c8f4c47e5ec43305179928b89729ee72defd03"},
+    {"path":"stdout.log","bytes":850,"sha256":"de7eb4eb8bff2b8d61394d8bcab019507d2bca71e254cce4748c3938f4f792da"},
+    {"path":"surface-accessibility-identifier-remediation.json","bytes":984,"sha256":"8a6691e16d31e470aa1cf27f5bebc8038a5d9a13e6dab70fc4504f4eed8bf04b"},
+    {"path":"test-commands.md","bytes":1691,"sha256":"c2c282387537ffa8993904dffeed4bb15a4abebc26c75998408cd43754a89360"},
+    {"path":"token-component-accessibility-matrix.json","bytes":1174,"sha256":"cacba2058ef138a0e57a531f3ec4f6d708642dc3b2fafbe849e09930edb7cf9e"},
+    {"path":"uiappfonts-handoff.json","bytes":875,"sha256":"bab00f0a530a96239d496c4d02db185e57dfe926b0ecd795b4a8c513bad2b075"}
+  ]
+}

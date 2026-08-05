@@ -1,0 +1,7 @@
+Modules/PurchaseKit/Sources/EntitlementRepository.swift
+Modules/PurchaseKit/Sources/KeychainQuotaWatermarkStore.swift
+Modules/PurchaseKit/Sources/PurchaseKit.swift
+Modules/PurchaseKit/Sources/StoreKitProductionClient.swift
+Modules/PurchaseKit/Sources/UsageQuotaRepository.swift
+Modules/PurchaseKit/Tests/PurchaseQuotaRuntimeSmoke.swift
+Modules/PurchaseKit/Tests/PurchaseKitTests.swift

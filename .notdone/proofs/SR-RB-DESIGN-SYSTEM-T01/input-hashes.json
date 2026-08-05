@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "plan_sha256": "cbf6ff9b524ad52e4c0925d9bae40cd27ce93eca1cbab9f5c38f1fc3508fd1a0",
+  "task_sha256": "49b4e3f272797f482f73b17f2242152598c8adec0a9d281d3e8d26ec70035687",
+  "worker_sha256": "a066a39d10fee5788102d658bc7b1da38ea0aafb2dd3600513b45e8f7fb20589",
+  "t0_proof_sha256": "8617968913f6e1bb9ca0237da052c0627d7d82cb9a4fd33dc482afeecda30c82",
+  "t1_proof_sha256": "e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd"
+}

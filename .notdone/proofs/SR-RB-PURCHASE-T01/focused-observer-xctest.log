@@ -1,0 +1,8 @@
+command: xcodebuild -workspace ShapeRoom.xcworkspace -scheme ShapeRoom -destination 'platform=iOS Simulator,id=000BF6A4-9373-468D-B9AC-0F8A312B08C5' -only-testing:PurchaseKitTests/PurchaseKitTests/testObserverUsesSingleOwnerAndProcessesDuplicateAndOutOfOrderUpdatesOnce test
+executed_at: 2026-08-06T13:42:53+09:00
+exit_code: 0
+result: PASS
+selected_test: PurchaseKitTests.testObserverUsesSingleOwnerAndProcessesDuplicateAndOutOfOrderUpdatesOnce
+summary: Executed 1 test, with 0 failures, in 0.014 seconds.
+xcresult: /Users/denny.k/Library/Developer/Xcode/DerivedData/ShapeRoom-dorpjwtilzfsjagwdnnxjjbzirhh/Logs/Test/Test-ShapeRoom-2026.08.06_13-42-40-+0900.xcresult
+note: This log records the focused G0 regression result; xcodebuild was not rerun during proof rebind.

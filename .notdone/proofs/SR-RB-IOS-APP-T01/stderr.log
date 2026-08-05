@@ -1,0 +1,5 @@
+Warnings retained in the compile evidence:
+- PurchaseKit compatibility APIs used by Create, Paywall, and AppServices are deprecated in favor of the injected current repositories.
+- Generated app resources report an absent AccentColor warning.
+
+No Swift source compile diagnostic remains in the final ShapeRoom target build.

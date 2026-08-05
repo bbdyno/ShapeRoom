@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "goal_id": "SR-REBUILD-003",
+  "title": "ShapeRoom production-grade local, social, and monetization MVP rebuild",
+  "status": "LOCAL_MVP_COMPLETE_AWAITING_EXTERNAL_EVIDENCE",
+  "created_at": "2026-08-06T00:00:00+09:00",
+  "request": ".notdone/requests/SR-REBUILD-003.md",
+  "source_sha256": "9a26a15ad9522dea80def6531e305ffd23d6831db247ddb3a6121b02c62bf824",
+  "completion_contract": ".notdone/contracts/SR-REBUILD-003.completion.json",
+  "implementation_baseline": "Documentation/Contracts/ProductBaseline.v0.5.md",
+  "normative_contracts": [
+    "Documentation/Contracts/ProductBaseline.v0.5.md",
+    "Documentation/Contracts/DomainContract.v0.2.md",
+    "Documentation/Contracts/Ownership.v0.4.md",
+    "Documentation/Contracts/CloudDataContract.v0.1.md",
+    "Documentation/Contracts/RepositoryContracts.v0.1.md",
+    "Documentation/Contracts/RecordSizeBudgets.v0.1.md",
+    "Documentation/Product/RoomMechanics.v0.2.md",
+    "Documentation/Product/Monetization.v0.3.md",
+    "Documentation/Product/EntitlementQuotaLifecycle.v0.1.md",
+    "Documentation/Product/HealthImportFlow.v0.1.md",
+    "Documentation/Design/DesignBaseline.v0.1.md",
+    "Documentation/Design/NavigationAndScreens.v0.3.md"
+  ],
+  "model_policy": {
+    "orchestration_product_design_review": "gpt-5.6-sol/xhigh",
+    "implementation_and_native_planning": "gpt-5.6-terra/xhigh",
+    "fallback_allowed": false
+  },
+  "human_evidence_policy": "REQUIRED_WHEN_LOCAL_AUTOMATION_CANNOT_PROVE_A_REQUIRED_EXTERNAL_CLAIM",
+  "server_strategy": "NO_CUSTOM_SERVER; CLOUDKIT_PRIVATE_SHARED_CKSHARE_MINIMAL_PUBLIC",
+  "historical_predecessor_goal": "SR-MVP-002",
+  "historical_proof_policy": "HISTORICAL_ONLY; REVALIDATE_UNDER_SR-REBUILD-003_BEFORE_REUSE",
+  "current_gate": "COMPLETE"
+}

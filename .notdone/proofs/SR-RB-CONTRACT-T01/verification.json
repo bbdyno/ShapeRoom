@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-CONTRACT-T01",
+  "result": "PASS",
+  "verified_at": "2026-08-06T01:07:47Z",
+  "commands": [
+    {"command": "scripts/verification/scan_rebuild_contracts.sh --contracts-only", "exit_code": 0},
+    {"command": "jq completion schema/final-state assertion", "exit_code": 0},
+    {"command": "git diff --check", "exit_code": 0}
+  ],
+  "completion_contract_sha256": "c17726e908b83a5afbc61311c10afaaea2592885bb5c1c5975c490da7c66d8af",
+  "request_sha256": "9a26a15ad9522dea80def6531e305ffd23d6831db247ddb3a6121b02c62bf824"
+}

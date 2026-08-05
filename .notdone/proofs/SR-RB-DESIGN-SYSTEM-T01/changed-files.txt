@@ -1,0 +1,16 @@
+Modules/DesignSystem/Sources/Accessibility/SRSurfaceMode.swift
+Modules/DesignSystem/Sources/Assets/SRAssets.swift
+Modules/DesignSystem/Sources/Components/SRComponents.swift
+Modules/DesignSystem/Sources/Components/SRProductChrome.swift
+Modules/DesignSystem/Sources/DesignSystem.swift
+Modules/DesignSystem/Sources/Previews/SRDesignSystemPreviews.swift
+Modules/DesignSystem/Sources/Tokens/SRTokens.swift
+Modules/DesignSystem/Sources/Typography/SRTypography.swift
+Modules/DesignSystem/Tests/DesignSystemTests.swift
+App/Resources/Assets.xcassets/**
+App/Resources/DesignAssets/asset-manifest.v1.json
+App/Resources/DesignAssets/font-manifest.v1.json
+App/Resources/DesignAssets/imagegen-provenance.v1.json
+App/Resources/DesignAssets/sha256sums.txt
+App/Resources/Fonts/**
+App/Resources/Licenses/**

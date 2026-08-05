@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "artifact": "App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+  "catalog": {
+    "idiom": "universal",
+    "platform": "ios",
+    "size": "1024x1024",
+    "contents_json": "App/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json"
+  },
+  "composition": {
+    "approved_source": "019fd455-ab2c-71e3-bde0-6e1474ad0e97/shaperoom-icon-atlas/icons/sr_route_create.dark.png",
+    "approved_source_sha256": "38f1d50ac8403bff0c109d5138ee1dc15c1f6628a2629f9b7a42993ef9091db1",
+    "operation": "440px custom route-create mark centered on opaque ShapeRoom deep-green #163F31 background, flattened before PNG export",
+    "no_sf_symbol_or_stock_glyph": true
+  },
+  "output": {
+    "sha256": "9b7e11c234c5cbdb7d3b6552a604b5b0d3ca27648cfd4cbab73fcde09a7beaca",
+    "png_signature_hex": "89504e470d0a1a0a",
+    "width": 1024,
+    "height": 1024,
+    "has_alpha": false
+  },
+  "validation": {
+    "contents_json_query": "PASS",
+    "sips_dimensions_alpha_format": "PASS",
+    "xcode_actool_ios_compile": "PASS",
+    "xcode_actool_primary_icon": "AppIcon",
+    "git_diff_check": "PASS"
+  },
+  "hash_manifest_scope": "The existing DesignAssets sha256sums and 36-item asset-manifest describe the immutable generated icon atlas, fonts, and licences. AppIcon is an opaque app-packaging derivative of that approved atlas mark, so it is recorded here rather than added as a thirty-seventh SRIconName asset or changing that frozen 221-entry atlas checksum contract.",
+  "t1_manifest_sha256": "e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd",
+  "t1_aggregate_sha256": "7b7cf7e7bb28d92edf4473249dc40563f676dfe63b760ca806c8f74e18ad9726",
+  "t1_status": "BOUND_TO_ROOT_REFROZEN_T1"
+}

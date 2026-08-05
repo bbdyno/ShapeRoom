@@ -1,0 +1,13 @@
+{
+  "t1_manifest_sha256": "eb591351f0cdf1417609b43c721ec6b6344722552fc4d87b18c20c1e35daf3a8",
+  "focused_source_module_compilation": { "exit_code": 0, "status": "PASS" },
+  "owned_test_source_typecheck": { "exit_code": 0, "status": "PASS_WITH_TEMPORARY_XCTEST_INTERFACE" },
+  "route_core_smoke": { "exit_code": 0, "status": "PASS" },
+  "t1_manifest_read_only_verification": { "exit_code": 0, "status": "PASS" },
+  "git_diff_check_owned_paths": { "exit_code": 0, "status": "PASS" },
+  "health_write_symbol_scan": { "exit_code": 1, "status": "PASS_EXPECTED_NO_MATCH" },
+  "normalized_share_forbidden_field_scan": { "exit_code": 1, "status": "PASS_EXPECTED_NO_MATCH" },
+  "tuist_generate": { "status": "NOT_RUN_DEFERRED_TO_ROOT" },
+  "xcode_xctest": { "status": "NOT_RUN_DEFERRED_TO_ROOT" },
+  "simulator": { "status": "NOT_RUN_DEFERRED_TO_ROOT" }
+}

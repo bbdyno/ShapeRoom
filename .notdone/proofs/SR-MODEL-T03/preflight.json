@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-MODEL-T03",
+  "surface": "Codex desktop bundled CLI 0.147.0-alpha.1.2",
+  "models": {
+    "gpt-5.6-sol": {
+      "visibility": "list",
+      "supported_reasoning_levels": ["low", "medium", "high", "xhigh", "max", "ultra"]
+    },
+    "gpt-5.6-terra": {
+      "visibility": "list",
+      "supported_reasoning_levels": ["low", "medium", "high", "xhigh", "max", "ultra"]
+    }
+  },
+  "root_policy": "gpt-5.6-sol/xhigh",
+  "future_plan_and_implementation_policy": "gpt-5.6-terra/xhigh",
+  "historical_proofs_preserved": true,
+  "result": "PASS"
+}

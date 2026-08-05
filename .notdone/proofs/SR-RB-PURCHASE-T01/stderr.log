@@ -1,0 +1,5 @@
+Focused iOS source type check emitted one expected deprecation warning for the temporary PurchaseState compatibility adapter. No compiler errors were emitted.
+
+The executable quota smoke emitted the same expected compatibility warning and no runtime error.
+
+No raw StoreKit, account, CloudKit-record, route, HealthKit, or localized-error data is recorded in this proof.

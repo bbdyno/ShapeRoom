@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-IOS-APP-T01",
+  "contexts": [
+    {"context": "explicit Pro-only route or export action", "entry": "explicitProAction", "free_alternative": "shown", "automatic_purchase": false},
+    {"context": "saved-project quota boundary", "entry": "quotaBoundary", "saved_project_preserved": true, "automatic_retry": false}
+  ],
+  "offers": {"source": "StoreKit only", "localized_price_fallback": false, "empty_offers_state": "unavailable_without_price"},
+  "runtime_storekit_evidence": "NOT_RUN"
+}

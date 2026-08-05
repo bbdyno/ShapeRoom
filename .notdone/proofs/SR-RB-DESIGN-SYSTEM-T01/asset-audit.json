@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-DESIGN-SYSTEM-T01",
+  "t1_manifest_sha256": "e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd",
+  "asset_manifest_sha256": "e81b64232a04e7518c01f57064ed0766c33ee826323e9a0e2fa560accc331aea",
+  "imagegen_provenance_sha256": "3754c7a81e3963f3c03aa6bc664e5a32df7ba00bc6b64eca7b959d0a248288bf",
+  "imageset_count": 36,
+  "png_count": 216,
+  "required_appearances": ["light", "dark"],
+  "required_scales": [1, 2, 3],
+  "png_dimensions_by_scale": {"1": [28, 28], "2": [56, 56], "3": [84, 84]},
+  "png_alpha": "all 216 images report hasAlpha=yes through sips",
+  "hash_uniqueness": "216 distinct SHA-256 values",
+  "contents_references": "every manifest variant matched its imageset Contents.json luminosity appearance, scale, and filename",
+  "app_icon": {
+    "path": "App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+    "sha256": "9b7e11c234c5cbdb7d3b6552a604b5b0d3ca27648cfd4cbab73fcde09a7beaca",
+    "png_signature_hex": "89504e470d0a1a0a",
+    "width": 1024,
+    "height": 1024,
+    "has_alpha": false,
+    "actool_ios_app_icon": "PASS"
+  },
+  "status": "PASS",
+  "privacy": "No personal, device, location, account, or source-media data is present."
+}

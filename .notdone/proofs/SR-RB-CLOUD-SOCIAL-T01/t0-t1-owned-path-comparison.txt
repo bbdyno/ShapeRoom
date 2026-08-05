@@ -1,0 +1,21 @@
+task_id=SR-RB-CLOUD-SOCIAL-T01
+T0_authoritative_aggregate_sha256=80d0d625f6e350a12f87abd1c28c194fa1f1c9d33e36cee5abadc4109f965fc4
+T1_authoritative_aggregate_sha256=caf213e9064aa84fc349e693ec7ad2ac4e42c284f9f16d8398e6d84355b139de
+T1_manifest_sha256=2be72dd72ed21497d672a22c3c736172d062ec52af5922339ba6b8e0f8756268
+owned_product_paths_before=7
+owned_product_paths_after=7
+added=0
+deleted=0
+modified=7
+outside_owned_product_paths_claimed=0
+
+modified paths:
+Config/CloudKit/ShapeRoomCloudKitConfiguration.example.json
+Modules/CloudData/Sources/CloudData.swift
+Modules/CloudData/Tests/CloudDataTests.swift
+Modules/PublishedResultKit/Sources/PublishedResultKit.swift
+Modules/PublishedResultKit/Tests/PublishedResultKitTests.swift
+Modules/RoomData/Sources/RoomData.swift
+Modules/RoomData/Tests/RoomDataTests.swift
+
+All recorded product/config changes are within the task allowlist. Proof files are excluded from this comparison.

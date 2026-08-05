@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-TEST-AUTOMATION-T01",
+  "parent_goal_id": "SR-REBUILD-003",
+  "status": "PASS",
+  "dependencies": [
+    "SR-RB-PLAN-GATE-T01",
+    "SR-RB-HARNESS-T01",
+    "SR-RB-DESIGN-SYSTEM-T01",
+    "SR-RB-ROUTE-CORE-T01",
+    "SR-RB-CLOUD-SOCIAL-T01",
+    "SR-RB-PURCHASE-T01",
+    "SR-RB-IOS-APP-T01"
+  ],
+  "command": "scripts/verification/verify_master_completion.sh --task-manifest .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/T1-owned.json --artifacts .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/artifacts",
+  "verification_commands": [
+    "scripts/verification/scan_master_completion.sh --task-manifest .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/T1-owned.json",
+    "scripts/verification/verify_master_completion.sh --task-manifest .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/T1-owned.json --artifacts .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/artifacts",
+    "git diff --check"
+  ],
+  "allowed_paths": [
+    "Tests/IntegrationTests/**",
+    "Tests/UITests/**",
+    "scripts/verification/scan_master_completion.sh",
+    "scripts/verification/verify_master_completion.sh",
+    "scripts/verification/verify_master_readonly.sh",
+    "Documentation/Verification/MasterCompletion.v1.md",
+    ".notdone/proofs/SR-RB-TEST-AUTOMATION-T01/**"
+  ],
+  "required_verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-RB-TEST-AUTOMATION-T01"
+}

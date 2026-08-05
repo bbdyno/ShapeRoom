@@ -1,0 +1,8 @@
+{
+  "task_id": "SR-RB-ROUTE-CORE-T01",
+  "snapshot": "T1",
+  "source": "T1-owned.json",
+  "manifest_sha256": "eb591351f0cdf1417609b43c721ec6b6344722552fc4d87b18c20c1e35daf3a8",
+  "aggregate_sha256": "6cfc8a07a3b994fd87e009cbc5f8d91c8aed307d2b9819f08d6d88a88243dd31",
+  "entry_count": 18
+}

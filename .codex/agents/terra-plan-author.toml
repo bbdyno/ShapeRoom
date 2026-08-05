@@ -1,8 +1,8 @@
 name = "terra_plan_author"
-description = "Read-only Terra High bounded ExecPlan author for ShapeRoom implementation tasks."
+description = "Read-only Terra Extra High bounded ExecPlan author for ShapeRoom implementation tasks."
 model = "gpt-5.6-terra"
-model_reasoning_effort = "high"
-plan_mode_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
+plan_mode_reasoning_effort = "xhigh"
 sandbox_mode = "read-only"
 developer_instructions = """
 Plan only. Never modify code. Read the task packet and only relevant frozen contracts and source. Produce all 27 required ExecPlan fields. Route questions to ROOT_ORCHESTRATOR and label this execution PLAN_MODE_COMPATIBILITY_FALLBACK when native Plan mode is unavailable.

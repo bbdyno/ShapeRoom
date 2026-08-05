@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-PURCHASE-T01",
+  "verified_source_snapshot": "T1",
+  "t1_aggregate_sha256": "d3e502d3be92bd0e3b17e499711ae44c478b71164be3e5174f79c192657969a1",
+  "inputs": {
+    "plan": {
+      "path": "Documentation/ExecutionPlans/SR-PURCHASE-T02.md",
+      "sha256": "bd1f4d90554ef321d71f5c565d85f03251d9feccdfcc841dc3962e02f3191fbe"
+    },
+    "task": {
+      "path": ".notdone/tasks/SR-RB-PURCHASE-T01.json",
+      "sha256": "143779e68d0f9f49fc18e0da52885766106dabd74d2cda892f42ac69a45416cd"
+    },
+    "worker": {
+      "path": ".codex/agents/purchase-worker.toml",
+      "sha256": "dde7a0a4d01445044e65dca9fe0fd8929dc64755835c4c895cfeb7c454a7338a"
+    },
+    "config": {
+      "path": ".codex/config.toml",
+      "sha256": "5eb18b393702e71d554002201cf00822df954007424a66dfc74597cf171f78d7"
+    },
+    "t0": {
+      "path": ".notdone/proofs/SR-RB-PURCHASE-T01/T0-owned.json",
+      "sha256": "b0680c255c3ffc0a7f644c3b075d4b03b3116564886837a29e4229f6643b8c80"
+    },
+    "t1": {
+      "path": ".notdone/proofs/SR-RB-PURCHASE-T01/T1-owned.json",
+      "sha256": "b30f2d8b257c14b73f7871a6203c64191ddd2e49926078709e92380f3ff1cbb9"
+    }
+  }
+}

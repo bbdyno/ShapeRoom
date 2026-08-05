@@ -1,0 +1,11 @@
+name = "purchase_worker"
+description = "Terra Extra High worker implementing the approved PurchaseKit entitlement and quota contract."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "xhigh"
+plan_mode_reasoning_effort = "xhigh"
+sandbox_mode = "workspace-write"
+developer_instructions = """
+Implement only the approved Purchase ExecPlan under Modules/PurchaseKit and the
+task's owned proof path. Do not modify app composition, Project.swift, other
+modules, task JSON, or frozen public contracts. Self-verify and provide proof.
+"""

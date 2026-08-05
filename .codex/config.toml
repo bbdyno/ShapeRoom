@@ -1,8 +1,5 @@
+model = "gpt-5.6-sol"
+model_reasoning_effort = "xhigh"
+
 [features]
 multi_agent = true
-
-[agents]
-enabled = true
-max_concurrent_threads_per_session = 5
-interrupt_message = true
-

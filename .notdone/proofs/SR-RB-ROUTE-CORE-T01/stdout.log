@@ -1,0 +1,4 @@
+route-core-smoke: PASS
+Focused module source compilation: PASS
+Owned test-source typecheck using a temporary XCTest-compatible interface: PASS
+Harness T1 read-only manifest verification: PASS

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "status": "CURRENT_SOURCE_COMPOSITE_PASS",
+  "runtime": "SIMULATOR_EXECUTED",
+  "serial_suite_before_targeted_remediation": {
+    "passed": 97,
+    "failed": 5,
+    "skipped": 4,
+    "failure_scope": "one Purchase observer convergence race and four stale account-gate UI tests"
+  },
+  "targeted_remediation": [
+    {
+      "target": "PurchaseKitTests",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0
+    },
+    {
+      "target": "ShapeRoomUITests",
+      "tests": 4,
+      "passed_in_group": 3,
+      "failed_in_group": 1,
+      "corrected_failure_focused_pass": 1
+    }
+  ],
+  "integration_tests": {
+    "declared": 5,
+    "runtime_result": "PASS_IN_SERIAL_SUITE"
+  },
+  "cloudkit_simulator_skips": 4,
+  "clean_monolithic_post_fix_rerun": false,
+  "claim_boundary": "All five observed failures were corrected and passed focused runtime verification; no clean post-fix monolithic G0 exit is claimed."
+}

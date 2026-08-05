@@ -1,0 +1,8 @@
+R10 proof refresh summary
+- Current T1 source manifest: refreshed
+- Read-only T1 manifest verification: PASS
+- Result-point 64-byte budget source review: PASS
+- Simulator CKContainer skip source review: PASS
+- Generic read-only inspect-proof: PASS
+
+No Xcode or XCTest command was executed in this refresh.

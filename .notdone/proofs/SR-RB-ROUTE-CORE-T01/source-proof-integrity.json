@@ -1,0 +1,10 @@
+{
+  "task_id": "SR-RB-ROUTE-CORE-T01",
+  "t1_manifest": ".notdone/proofs/SR-RB-ROUTE-CORE-T01/T1-owned.json",
+  "t1_manifest_sha256": "eb591351f0cdf1417609b43c721ec6b6344722552fc4d87b18c20c1e35daf3a8",
+  "t1_aggregate_sha256": "6cfc8a07a3b994fd87e009cbc5f8d91c8aed307d2b9819f08d6d88a88243dd31",
+  "command": "Harness/shaperoom-harness verify-task-manifest --goal SR-REBUILD-003 --task-manifest .notdone/proofs/SR-RB-ROUTE-CORE-T01/T1-owned.json --read-only",
+  "exit_code": 0,
+  "result": "PASS",
+  "source_identity": "BYTE_MANIFESTS_ARE_AUTHORITY"
+}

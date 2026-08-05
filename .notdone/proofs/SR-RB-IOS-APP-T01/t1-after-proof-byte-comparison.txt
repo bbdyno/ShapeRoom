@@ -1,0 +1,4 @@
+T1 manifest SHA-256: 5a9c0481fe8228bafa3443dd5ad0073a2f9eebc360e60834c0b3f7d1ab8bed8f
+T1 owned aggregate: aae4dd93aaab29a33b560d6dc37b6b676863aa288ae506f0375b6fadfa73374f
+Post-T1 writes are confined to .notdone/proofs/SR-RB-IOS-APP-T01/**.
+The read-only task-manifest verifier recomputes the 25 owned product entries; PASS proves proof recording did not change any T1-owned product byte.

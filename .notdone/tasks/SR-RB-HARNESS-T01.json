@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-HARNESS-T01",
+  "parent_goal_id": "SR-REBUILD-003",
+  "status": "PASS",
+  "dependencies": ["SR-RB-CONTRACT-T01", "SR-RB-PLAN-GATE-T01"],
+  "command": "Harness/tests/test_shaperoom_harness.sh",
+  "verification_commands": [
+    "sh -n Harness/shaperoom-harness scripts/harness/lib.sh",
+    "Harness/tests/test_shaperoom_harness.sh",
+    "Harness/shaperoom-harness preflight --goal SR-REBUILD-003",
+    "git diff --check"
+  ],
+  "allowed_paths": [
+    "Harness/**",
+    "scripts/harness/**",
+    ".notdone/proofs/SR-RB-HARNESS-T01/**"
+  ],
+  "required_verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-RB-HARNESS-T01"
+}

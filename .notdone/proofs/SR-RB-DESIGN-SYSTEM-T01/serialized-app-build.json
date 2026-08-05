@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-DESIGN-SYSTEM-T01",
+  "evidence_kind": "ROOT_SERIALIZED_SHAPEROOM_APP_TARGET_BUILD",
+  "result": "PASS",
+  "exit_code": 0,
+  "source_t1_manifest_sha256_at_build": "4334a73f5e044ef6c0b2e24bb78f7f2e11ab0a1db13769f3f1a1f077396b42ca",
+  "source_t1_aggregate_sha256_at_build": "90e9bed4884d251f261ac39852689093b834c4baf177f3a16140c85e3be41f15",
+  "current_t1_after_surface_identifier_removal": "e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd",
+  "bundle": {
+    "path": "build/Debug-iphonesimulator/ShapeRoom.app",
+    "info_plist_sha256": "e8d36f2d6e8531204b6ce279b62308a635f173038e35dc85c27ec8f99ba09911",
+    "assets_car_sha256": "570488c77c01272a4bcc2e908496a77897c0640412a2ae515e2c4950300df166",
+    "primary_icon_name": "AppIcon",
+    "ui_app_fonts": [
+      "App/Resources/Fonts/GowunBatang-Regular.ttf",
+      "App/Resources/Fonts/GowunBatang-Bold.ttf",
+      "App/Resources/Fonts/NotoSansKR-wght.ttf"
+    ]
+  },
+  "limits": [
+    "This is compile and bundle-configuration evidence, not simulator interaction evidence.",
+    "This does not prove app-process font registration or a physical iOS 26 Liquid Glass rendering.",
+    "The source-only surface accessibility-identifier removal occurred after this build; no rebuild was authorized for the proof refresh."
+  ]
+}

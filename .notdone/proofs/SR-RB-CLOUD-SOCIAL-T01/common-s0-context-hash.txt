@@ -1,0 +1,5 @@
+task_id=SR-RB-CLOUD-SOCIAL-T01
+goal_id=SR-REBUILD-003
+s0_sha256=1aa37f88a6707ca8cf2cab7d4d362b7589cd660165af00ed553532f22e9bfcd4
+source=T0-owned.json supplied before implementation
+note=S0 is shared dispatch context only; it is not a clean-worktree or sibling-ownership claim.

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-MODEL-T03",
+  "agent_name": "ROOT_ORCHESTRATOR",
+  "requested_model": "gpt-5.6-sol",
+  "requested_reasoning": "xhigh",
+  "routing_override": {
+    "plan_and_implementation_model": "gpt-5.6-terra",
+    "plan_and_implementation_reasoning": "xhigh",
+    "independent_verifier_model": "gpt-5.6-sol",
+    "independent_verifier_reasoning": "xhigh",
+    "source": "explicit user instruction on 2026-08-06"
+  },
+  "fallback_allowed": false,
+  "historical_luna_and_terra_high_attestations_mutated": false,
+  "result": "PASS"
+}

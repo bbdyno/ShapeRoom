@@ -1,0 +1,11 @@
+command=! rg -n 'AccountGateView|SignInWithAppleButton|AppleSignInAuthenticator|ASAuthorization|AuthenticationServices|MemberSessionService|MemberSignInMethod|case run' App Modules/AppCore Modules/MemberData Modules/FeatureOnboarding Modules/FeatureAccount Modules/FeatureCreate Modules/FeatureRun Modules/FeatureRooms Modules/FeatureResult Modules/FeaturePaywall Modules/FeatureProfile --glob '*.swift'
+exit_code=0
+result=PASS
+matches=0
+
+command=! rg -n 'tab\.run|account\.gate|account\.apple\.signin' App Modules/AppCore Modules/FeatureOnboarding Modules/FeatureCreate Modules/FeatureRun Modules/FeatureRooms Modules/FeatureResult Modules/FeaturePaywall Modules/FeatureProfile --glob '*.swift'
+exit_code=0
+result=PASS
+matches=0
+
+FeatureAccount remains an inert non-production target. ShapeRoom and FeatureProfile do not depend on it in Project.swift.

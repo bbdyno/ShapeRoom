@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "tokens": ["SRColorToken", "SRTypographyToken", "SRSpacingToken", "SRSizeToken", "SRRadiusToken", "SRMotionToken"],
+  "components": {
+    "SRIcon": "custom SRIconName only; decorative or explicit icon-control accessibility",
+    "SRButton": "semantic style, 50/56pt target, loading and disabled value",
+    "SRCard": "semantic variants and grouped reading order",
+    "SRChip": "selected value and selected trait",
+    "SRTabDock": "four equal targets, visible labels, stable tab.create/tab.rooms/tab.results/tab.me identifiers and selected trait",
+    "SRNavigationChrome": "single header title and labelled custom icon controls",
+    "SRMapOverlay": "caller-supplied summary",
+    "SRBottomSheet": "scrolls at accessibility sizes",
+    "SRRoutePreview": "one summary, dash/width/endpoint pattern distinctions",
+    "SRStateView": "explicit outcome copy and error/success focus request",
+    "SRPrivacyLabel": "copy plus custom disclosure icon",
+    "SRResultCard": "local/shared/manual/demo/reveal disclosure"
+  },
+  "motion": "Reduce Motion resolves to a 0.15-second fade or discrete update.",
+  "status": "SOURCE_AND_FOCUSED_STATIC_CHECKED"
+}

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-ROUTE-CORE-T01",
+  "parent_goal_id": "SR-REBUILD-003",
+  "status": "PASS",
+  "dependencies": [
+    "SR-RB-CONTRACT-T01",
+    "SR-RB-PLAN-GATE-T01"
+  ],
+  "command": "Harness/tests/test_g0_bootstrap.sh",
+  "verification_commands": [
+    "scripts/verification/run_tuist.sh generate --no-open",
+    "scripts/verification/scan_contracts.sh",
+    "Harness/tests/test_g0_bootstrap.sh",
+    "git diff --check"
+  ],
+  "allowed_paths": [
+    "Modules/Domain/**",
+    "Modules/ShapeIntelligence/**",
+    "Modules/RouteCore/**",
+    "Modules/PrivacyKit/**",
+    "Modules/ShareKit/**",
+    "Modules/WorkoutImportKit/**",
+    "Modules/WorkoutFileImportKit/**",
+    "Modules/RouteGuidanceKit/**",
+    "Modules/CompletionMatchingKit/**",
+    ".notdone/proofs/SR-RB-ROUTE-CORE-T01/**"
+  ],
+  "required_verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-RB-ROUTE-CORE-T01"
+}

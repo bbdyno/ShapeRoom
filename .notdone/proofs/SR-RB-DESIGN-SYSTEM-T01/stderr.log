@@ -1,0 +1,3 @@
+No product/resource validation failure was observed.
+The direct standalone swiftc XCTest typecheck could not import the XCTest Swift overlay outside generated Xcode test-target context; only test-source syntax was checked. This is not a unit-test pass claim.
+ROOT's serialized Tuist generation and ShapeRoom app-target build completed before the source-only surface accessibility-identifier removal. By directive, this proof refresh did not rebuild or rerun tests. DesignSystem XCTest, broad simulator/UI, app-process font registration, Harness execution, and independent Sol review remain unclaimed here.

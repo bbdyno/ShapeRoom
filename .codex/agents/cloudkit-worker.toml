@@ -1,8 +1,8 @@
 name = "cloudkit_worker"
-description = "Terra High worker for RoomData, CloudData, CKShare boundaries, mock repositories, quotas, and sync."
+description = "Terra Extra High worker for RoomData, CloudData, CKShare boundaries, mock repositories, quotas, and sync."
 model = "gpt-5.6-terra"
-model_reasoning_effort = "high"
-plan_mode_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
+plan_mode_reasoning_effort = "xhigh"
 sandbox_mode = "workspace-write"
 developer_instructions = """
 Implement only the approved CloudKit/RoomData ExecPlan under owned modules and tests. Default to protocol and mock behavior when external CloudKit evidence is unavailable. Self-verify and provide proof.

@@ -1,0 +1,27 @@
+# T0 entries: 23
+# T1 entries: 25
+# Changed or newly added owned product files: 24
+App/AppServices.swift
+App/RootView.swift
+App/ShapeRoomAppDelegate.swift
+Modules/AppCore/Sources/AppCore.swift
+Modules/AppCore/Tests/AppCoreTests.swift
+Modules/FeatureAccount/Sources/FeatureAccount.swift
+Modules/FeatureAccount/Tests/FeatureAccountTests.swift
+Modules/FeatureCreate/Sources/FeatureCreate.swift
+Modules/FeatureCreate/Tests/FeatureCreateTests.swift
+Modules/FeatureOnboarding/Sources/FeatureOnboarding.swift
+Modules/FeatureOnboarding/Tests/FeatureOnboardingTests.swift
+Modules/FeaturePaywall/Sources/FeaturePaywall.swift
+Modules/FeaturePaywall/Tests/FeaturePaywallTests.swift
+Modules/FeatureProfile/Sources/FeatureProfile.swift
+Modules/FeatureProfile/Tests/FeatureProfileTests.swift
+Modules/FeatureResult/Sources/FeatureResult.swift
+Modules/FeatureResult/Tests/FeatureResultTests.swift
+Modules/FeatureRooms/Sources/FeatureRooms.swift
+Modules/FeatureRooms/Tests/FeatureRoomsTests.swift
+Modules/FeatureRun/Sources/FeatureRun.swift
+Modules/FeatureRun/Tests/FeatureRunTests.swift
+Modules/MemberData/Sources/MemberData.swift
+Modules/MemberData/Tests/MemberDataTests.swift
+Project.swift

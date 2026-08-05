@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-PURCHASE-T01",
+  "verified_source_snapshot": "T1",
+  "canonical_state_cases": [
+    "unknown",
+    "refreshing",
+    "free",
+    "active",
+    "gracePeriod",
+    "billingRetry",
+    "expired",
+    "refunded",
+    "revoked",
+    "pending",
+    "unavailable"
+  ],
+  "verified_pro_grant_states": ["active", "gracePeriod", "billingRetry"],
+  "non_granting_states": ["unknown", "refreshing", "free", "expired", "refunded", "revoked", "pending", "unavailable"],
+  "operation_coverage": {
+    "refresh": "serialized current-entitlement inspection",
+    "purchase": ["verified", "cancelled", "pending", "unverified", "unavailable"],
+    "restore": ["restored", "unavailable"],
+    "observer": ["explicit-start-stop", "duplicate-finish-once", "out-of-order-updates"],
+    "foreground": "serialized refresh",
+    "manage_subscription": ["opened", "unsupported", "unavailable"]
+  },
+  "external_evidence_required": [
+    "StoreKit product and localized-price configuration",
+    "sandbox purchase and restore",
+    "grace-period, billing-retry, expiry, refund, and revocation timing",
+    "subscription-management UI presentation"
+  ]
+}

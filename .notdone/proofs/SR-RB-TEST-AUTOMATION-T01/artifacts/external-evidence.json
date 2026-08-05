@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "status": "PENDING_EXTERNAL_EVIDENCE",
+  "items": [
+    "CloudKit_and_CKShare_two_account",
+    "StoreKit_sandbox",
+    "HealthKit_device_authorization",
+    "MapKit_live_route",
+    "physical_device_outdoor_run",
+    "live_AFTERPACE_handoff"
+  ]
+}

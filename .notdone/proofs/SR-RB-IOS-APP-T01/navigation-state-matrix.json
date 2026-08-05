@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-IOS-APP-T01",
+  "t1_aggregate_sha256": "aae4dd93aaab29a33b560d6dc37b6b676863aa288ae506f0375b6fadfa73374f",
+  "root_tabs": ["Create", "Rooms", "Results", "Me"],
+  "run": {"presentation": "fullScreenCover", "not_a_root_tab": true, "origins": ["create", "received", "room"], "dismissal": "return_to_originating_safe_draft"},
+  "onboarding": {"first_launch": "local_profile_or_skip_then_Create", "remote_account_gate": false},
+  "rooms": {"unavailable": "explanation_retry_then_Create_continuation", "local_social_fallback": false},
+  "results": {"manual_outcome": "local_only", "recap": "coordinate_free"},
+  "deep_link_or_accepted_share": "AppDelegate routes accepted CKShare metadata without registration or authorization at launch"
+}

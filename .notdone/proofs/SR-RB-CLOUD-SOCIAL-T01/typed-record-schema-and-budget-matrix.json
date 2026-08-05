@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "writerFormat": "typed allowlisted fields only",
+  "forbidden": ["opaque envelope", "blob field", "arbitrary encoding", "base64 field", "asset geometry"],
+  "records": [
+    {"type":"SRRoom","scope":"privateCustomZone","bytes":1536,"count":1,"writer":"host"},
+    {"type":"SRRoomMember","scope":"sharedAcceptedZone","bytes":768,"count":12,"writer":"host-or-own-participant"},
+    {"type":"SRChallenge","scope":"sharedAcceptedZone","bytes":3072,"count":1,"writer":"host"},
+    {"type":"SRShapeStroke","scope":"sharedAcceptedZone","bytes":512,"count":16,"writer":"host"},
+    {"type":"SRShapePoint","scope":"sharedAcceptedZone","bytes":64,"count":256,"writer":"host"},
+    {"type":"SRRouteShareMetadata","scope":"sharedAcceptedZone","bytes":1024,"count":1,"writer":"host"},
+    {"type":"SRPublishedResult","scope":"sharedAcceptedZone","bytes":1536,"count":12,"writer":"approved-result-boundary"},
+    {"type":"SRResultStroke","scope":"sharedAcceptedZone","bytes":512,"count":16,"writer":"approved-result-boundary"},
+    {"type":"SRResultPoint","scope":"sharedAcceptedZone","bytes":64,"count":256,"writer":"approved-result-boundary"},
+    {"type":"SRReaction","scope":"sharedAcceptedZone","bytes":512,"count":12,"writer":"own-participant"},
+    {"type":"SRRecap","scope":"sharedAcceptedZone","bytes":4096,"count":1,"writer":"host"},
+    {"type":"SRQuotaCycle","scope":"privateCustomZone","bytes":1024,"count":1,"writer":"quota-owner"},
+    {"type":"SRQuotaEvent","scope":"privateCustomZone","bytes":512,"count":64,"writer":"quota-owner"},
+    {"type":"SRBlockEntry","scope":"privateCustomZone","bytes":512,"count":64,"writer":"current-account"},
+    {"type":"SRReportIntake","scope":"publicDatabase","bytes":1024,"count":1,"writer":"only-after-external-role-evidence"}
+  ],
+  "activeRoomAggregateBytes": 458752,
+  "geometry": {"maximumStrokes":16,"maximumPoints":256,"requireFiniteNormalizedValues":true},
+  "mapperFailureMode": "reject before queue insertion"
+}

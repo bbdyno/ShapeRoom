@@ -1,0 +1,15 @@
+{
+  "task_id": "SR-RB-CLOUD-SOCIAL-T01",
+  "requested": {
+    "planning": "gpt-5.6-terra/xhigh",
+    "implementation": "gpt-5.6-terra/xhigh",
+    "self_verification": "gpt-5.6-terra/xhigh",
+    "independent_review": "gpt-5.6-sol/xhigh/read-only"
+  },
+  "resolved": {
+    "implementation": "gpt-5.6-terra/xhigh",
+    "self_verification": "gpt-5.6-terra/xhigh"
+  },
+  "independent_review_status": "pending_ROOT_dispatched_read_only_review",
+  "fallback_used": false
+}

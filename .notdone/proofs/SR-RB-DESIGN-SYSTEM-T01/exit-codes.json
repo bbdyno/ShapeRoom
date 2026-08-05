@@ -1,0 +1,16 @@
+{
+  "focused_source_typecheck": 0,
+  "legacy_bridge_typecheck": 0,
+  "test_source_parse": 0,
+  "asset_audit": 0,
+  "sha256sums": 0,
+  "font_hash_and_postscript_audit": 0,
+  "scoped_diff_check": 0,
+  "tuist_generate": 0,
+  "xcodebuild_shaperoom_app_target": 0,
+  "serialized_app_build_t1_manifest_sha256": "4334a73f5e044ef6c0b2e24bb78f7f2e11ab0a1db13769f3f1a1f077396b42ca",
+  "current_t1_build_or_test_rerun": "NOT_RUN_BY_DIRECTIVE",
+  "xcodebuild_designsystemtests": 3,
+  "harness_test": 3,
+  "reason_for_exit_3": "DesignSystem XCTest target and Harness suite remain deferred. The preserved app-target build predates the source-only surface accessibility-identifier removal; no rebuild or test rerun was authorized for this proof refresh."
+}

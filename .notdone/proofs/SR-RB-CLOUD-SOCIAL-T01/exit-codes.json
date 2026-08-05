@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "verified_source_snapshot": "T1",
+  "read_only_t1_harness_verification": 0,
+  "result_point_64_byte_budget_source_review": 0,
+  "simulator_ckcontainer_skip_source_review": 0,
+  "current_source_xcode_build": "NOT_RUN_BY_R10",
+  "xctest_runtime": "NOT_RUN_BY_R10",
+  "generic_read_only_proof_inspection": 0,
+  "root_full_g0": "OWNED_BY_ROOT_NOT_CLAIMED_HERE",
+  "live_cloudkit_external_evidence": "NOT_RUN"
+}

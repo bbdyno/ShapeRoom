@@ -1,0 +1,17 @@
+{
+  "agent_name": "DESIGN_SYSTEM_WORKER",
+  "task_id": "SR-RB-DESIGN-SYSTEM-T01",
+  "parent_goal_id": "SR-REBUILD-003",
+  "requested_model": "gpt-5.6-terra",
+  "requested_reasoning": "xhigh",
+  "resolved_model": "gpt-5.6-terra",
+  "resolved_reasoning": "xhigh",
+  "plan_mode": "implementation-after-sol-approved-plan",
+  "implementation_baseline": "S0",
+  "task_owned_baseline": "T0",
+  "verified_task_owned_snapshot": "T1",
+  "t1_manifest_sha256": "e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd",
+  "independent_verifier": "gpt-5.6-sol/xhigh/read-only",
+  "human_verification": false,
+  "fallback_or_deviation": "PLAN_MODE_COMPATIBILITY_FALLBACK only"
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-IOS-APP-T01",
+  "launch_and_onboarding": {"requests": [], "result": "PASS"},
+  "create": {"current_location": "not_requested_by_local_preview", "photo_or_pro_input": "contextual_gate_before_explicit_picker"},
+  "run": {"health": "primer_then_explicit_read_only_import_choice", "write_or_session_api": false, "file_and_guide_only": "explicit_run_action"},
+  "rooms": {"icloud": "entry_or_explicit_room_action_only", "remote_notification_registration": false, "notification_authorization_at_launch": false},
+  "paywall": {"storekit_product_loading": "Me_or_explicit_paywall_only", "invented_price": false},
+  "runtime_permission_evidence": "NOT_RUN"
+}

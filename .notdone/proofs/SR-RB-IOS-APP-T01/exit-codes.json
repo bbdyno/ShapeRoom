@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-IOS-APP-T01",
+  "verified_source_snapshot": "T1",
+  "t1_manifest_sha256": "5a9c0481fe8228bafa3443dd5ad0073a2f9eebc360e60834c0b3f7d1ab8bed8f",
+  "t1_aggregate_sha256": "aae4dd93aaab29a33b560d6dc37b6b676863aa288ae506f0375b6fadfa73374f",
+  "dependency_inputs_sha256": "77740932dae0de431ecb5b4eadec7f1f27eb1ead9841cccc39e7a951d0e5334f",
+  "commands": [
+    {"name": "tuist_generation", "result": "PASS", "exit_code": 0, "note": "ROOT serialized generation before the focused compiles."},
+    {"name": "owned_feature_target_compiles", "result": "PASS", "exit_code": 0, "targets": ["AppCore", "MemberData", "FeatureOnboarding", "FeatureAccount", "FeatureCreate", "FeatureRun", "FeatureRooms", "FeatureResult", "FeaturePaywall", "FeatureProfile"]},
+    {"name": "owned_xctest_target_compiles", "result": "PASS", "exit_code": 0, "targets": ["AppCoreTests", "MemberDataTests", "FeatureOnboardingTests", "FeatureAccountTests", "FeatureCreateTests", "FeatureRunTests", "FeatureRoomsTests", "FeatureResultTests", "FeaturePaywallTests", "FeatureProfileTests"]},
+    {"name": "shaperoom_app_target_build", "result": "PASS", "exit_code": 0, "note": "ROOT added the non-owned AppIcon input and serialized the final app-target build."},
+    {"name": "account_removal_static_check", "result": "PASS", "exit_code": 0},
+    {"name": "run_tab_static_check", "result": "PASS", "exit_code": 0},
+    {"name": "privacy_api_static_check", "result": "PASS", "exit_code": 0},
+    {"name": "git_diff_check", "result": "PASS", "exit_code": 0},
+    {"name": "read_only_t1_manifest_verification", "result": "PASS", "exit_code": 0},
+    {"name": "generic_read_only_proof_inspection", "result": "PASS", "exit_code": 0},
+    {"name": "runtime_xctest", "result": "NOT_RUN", "reason": "The T1-bound packet records target compilation only; simulator runtime execution is downstream."},
+    {"name": "live_cloudkit_storekit_healthkit_afterpace", "result": "NOT_RUN", "reason": "External-account, StoreKit, HealthKit, and AFTERPACE evidence was not claimed by this local source task."}
+  ],
+  "warnings": [
+    "PurchaseKit compatibility APIs emit deprecation warnings in Create, Paywall, and AppServices.",
+    "The generated app build reports the absent AccentColor warning."
+  ]
+}

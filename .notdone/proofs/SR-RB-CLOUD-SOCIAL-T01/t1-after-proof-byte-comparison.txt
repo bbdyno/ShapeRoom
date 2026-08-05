@@ -1,0 +1,7 @@
+verified_task_snapshot=T1
+T1_manifest_sha256=2be72dd72ed21497d672a22c3c736172d062ec52af5922339ba6b8e0f8756268
+T1_owned_aggregate_sha256=caf213e9064aa84fc349e693ec7ad2ac4e42c284f9f16d8398e6d84355b139de
+post_proof_owned_product_hashes_match_T1=PASS
+post_proof_manifest_hash_match=PASS
+proof_write_product_config_changes=0
+note=Only .notdone/proofs/SR-RB-CLOUD-SOCIAL-T01 artifacts were changed after the R10 T1 freeze.

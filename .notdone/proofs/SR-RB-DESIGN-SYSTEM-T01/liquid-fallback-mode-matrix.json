@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "resolver_precedence": [
+    {"conditions": "increased contrast or failed sampled contrast", "mode": "highContrast"},
+    {"conditions": "Reduce Transparency", "mode": "opaqueFallback"},
+    {"conditions": "iOS 26+ normal", "mode": "liquid"},
+    {"conditions": "iOS 18-25 normal", "mode": "tonalFallback"}
+  ],
+  "invariance": "The mode changes surface treatment only; dock item order, labels, target size, and navigation action are unchanged.",
+  "source_guard": "SRSurfaceChrome uses the iOS 26 glassEffect branch behind availability and semantic fallback surfaces otherwise.",
+  "focused_resolver_check": "PASS"
+}

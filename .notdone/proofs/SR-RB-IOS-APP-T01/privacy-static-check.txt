@@ -1,0 +1,9 @@
+command=! rg -n 'HKWorkoutSession|HKLiveWorkoutBuilder|HKWorkoutBuilder|requestAuthorization\(toShare|Product\.purchase|CKContainer|CLLocationManager' App Modules/FeatureOnboarding Modules/FeatureCreate Modules/FeatureResult Modules/FeatureProfile --glob '*.swift'
+exit_code=0
+result=PASS
+matches=0
+
+Boundary notes:
+- Run offers import-first/read-only and Guide Only/manual local paths; it contains no workout session or write request.
+- App composes the CloudData configuration-only transport factory; direct CKContainer construction is absent from the required App scan.
+- Paywall displays only StoreKit-supplied offer text and does not call Product.purchase from the app/feature scan scope.

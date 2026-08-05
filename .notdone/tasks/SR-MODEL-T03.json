@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-MODEL-T03",
+  "parent_goal_id": "SR-MVP-002",
+  "status": "PASS",
+  "dependencies": ["SR-MODEL-T02"],
+  "command": "/Applications/ChatGPT.app/Contents/Resources/codex debug models",
+  "verification_commands": [
+    "/Applications/ChatGPT.app/Contents/Resources/codex debug models",
+    "rg -n 'gpt-5.6-terra|model_reasoning_effort = \"xhigh\"' .codex/agents",
+    "rg -n 'model = \"gpt-5.6-sol\"|model_reasoning_effort = \"xhigh\"' .codex/config.toml"
+  ],
+  "allowed_paths": [
+    ".codex/config.toml",
+    ".codex/agents/**",
+    ".notdone/tasks/SR-MODEL-T03.json",
+    ".notdone/proofs/SR-MODEL-T03/**"
+  ],
+  "required_verifier": "ROOT_ORCHESTRATOR:gpt-5.6-sol:xhigh",
+  "proof_path": ".notdone/proofs/SR-MODEL-T03"
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-PURCHASE-T01",
+  "verified_source_snapshot": "T1",
+  "append_gate": "RouteProjectPersistenceResult.persisted with a stable PersistedProjectID only",
+  "idempotence": [
+    "stable event key derived from persisted project, refinement, or guest-pass mission/pass identity",
+    "duplicate append returns duplicate without a second count",
+    "actor serializes local event mutation"
+  ],
+  "durability": [
+    "profile-scoped FileQuotaLocalStore uses atomic replacement",
+    "KeychainQuotaWatermarkStore stores only typed trusted-time watermark",
+    "local-pending event remains recoverable when the watermark write fails"
+  ],
+  "reconciliation": [
+    "typed private-store union by idempotency key",
+    "bounded three-attempt revision conflict retry",
+    "remaining allowance is clamped at zero after an offline overage",
+    "offline overage records a conflict and limits future creation",
+    "events/projects are never deleted"
+  ],
+  "runtime_boundaries": {
+    "four_free_events": "remaining 0",
+    "fifth_free_event": "limitReached",
+    "eight_reconciled_free_events": "remaining 0 and conflictRecorded",
+    "eight_events_under_pro": "remaining 52",
+    "guest_pass_host_events": "128 recorded without a numeric cap; duplicate is idempotent",
+    "clock_rollback": "trusted cycle remains August after a July marker"
+  },
+  "privacy": "SRQuotaCycle and SRQuotaEvent exclude coordinates, HealthKit identifiers, StoreKit transaction data, account subjects, and CloudKit record names."
+}

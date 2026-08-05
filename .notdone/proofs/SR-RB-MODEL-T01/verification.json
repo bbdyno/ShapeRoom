@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-MODEL-T01",
+  "result": "PASS",
+  "verified_at": "2026-08-06T01:05:33Z",
+  "codex_surface": "Codex desktop multi-agent controller",
+  "orchestrator": {
+    "requested_model": "gpt-5.6-sol",
+    "requested_reasoning": "xhigh",
+    "resolved_model": "gpt-5.6-sol",
+    "resolved_reasoning": "xhigh",
+    "resolution_evidence": "explicit controller dispatch /root/sol_plan_gate completed"
+  },
+  "implementation": {
+    "requested_model": "gpt-5.6-terra",
+    "requested_reasoning": "xhigh",
+    "resolved_model": "gpt-5.6-terra",
+    "resolved_reasoning": "xhigh",
+    "resolution_evidence": "selected Terra planning agents and all implementation worker profiles resolve to gpt-5.6-terra/xhigh"
+  },
+  "fallback_allowed": false,
+  "fallback_used": false,
+  "checks": {
+    "project_config_parse": "PASS",
+    "bundled_cli_model_catalog": "PASS",
+    "sol_xhigh_available": true,
+    "terra_xhigh_available": true,
+    "worker_profiles_all_xhigh": true
+  },
+  "config_sha256": "5eb18b393702e71d554002201cf00822df954007424a66dfc74597cf171f78d7",
+  "selected_agent_sha256": {
+    "terra-plan-author": "eb540977f23bf9e155c17df3a7bd9cfb2a2c8f36f7038cabed0f8c08ebd63667",
+    "cloudkit-worker": "5e90beaf4f572ab1becd5c607ed70789c896ced16a4bfe84aa00efeb5bf3c7c7",
+    "design-system-worker": "a066a39d10fee5788102d658bc7b1da38ea0aafb2dd3600513b45e8f7fb20589",
+    "harness-worker": "1037ea87c23177c4fdcc27fa23084e218a133318ce52daa1c0e558f3800b59ea",
+    "ios-app-worker": "226ff77bb75f6ec97a0b6df3bcf7ae390fe1483ec7d6ce71527b164eda4304aa",
+    "purchase-worker": "dde7a0a4d01445044e65dca9fe0fd8929dc64755835c4c895cfeb7c454a7338a",
+    "route-ml-worker": "7cf6adf55ef40bddadc26cde25718beaca786440e6742280f32de003f4a044c2",
+    "test-automation-worker": "69331988fc6af1fae7e8f5a457255e0b5f5dcd544c1132836d2cc9e0a6d620f4"
+  },
+  "catalog_artifact": ".notdone/proofs/SR-RB-MODEL-T01/model-catalog.json",
+  "historical_attestations_rewritten": false
+}

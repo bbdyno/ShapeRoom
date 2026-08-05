@@ -1,0 +1,23 @@
+working_directory=/Users/denny.k/Personal/ShapeRoom
+scope=Modules/RoomData/Sources Modules/CloudData/Sources Modules/PublishedResultKit/Sources
+
+PASS: no default Cloud container, server transport, HTTP fallback, Firebase, credential marker, public room/member/result discovery, or shared-default-zone pattern.
+PASS: no forbidden opaque record representation token in RoomData/CloudData/PublishedResultKit production source: payload, Data, Base64, JSONEncoder, JSONDecoder, CKAsset.
+PASS: no prohibited coordinate, workout, provider-subject, or share-link identifier in RoomData/CloudData/PublishedResultKit production source.
+PASS: CloudData imports Domain, RoomData, and PublishedResultKit only; it does not import MemberData.
+PASS: CloudProfileProjectionStore stores only CloudAccountScope + RoomLocalProfileScope + RoomProfileProjection.
+PASS: CloudRecordMapper schemaVersion=2 validates record type, exact field list, scope, parent, per-record byte/count, active-room aggregate, and finite normalized points before transport queue/save.
+PASS: CloudKitTransport exposes private root/share, exact accepted-zone shared operations, narrow public reads, and report intake; no generic record save interface is provided.
+PASS: AppleCloudKitTransport offers a CloudDataConfiguration-only production initializer that constructs CKContainer, the default gateway, and the accepted-zone registry inside CloudData. Its injected CKContainer/gateway/registry initializer remains available for tests; both construction paths make no account, zone, fetch, or save call.
+PASS: host creation saves the exact ShapeRoomV2 private custom zone, root, CKShare, and one host-member record atomically; host writes remain in private owner storage and accepted participant writes require a registered shared-zone reference.
+PASS: expected shared-write versions are opaque handles bound only to gateway acknowledgements of authoritative CloudKit change tags; the caller never supplies an arbitrary change tag.
+PASS: CloudChallengeVersionStore scopes an acknowledgement to account + accepted zone + room + challenge. Nil is first-write only; transition and replay require the cached opaque acknowledgement, and a successful replay replaces it.
+PASS: challenge save preflights local state before remote writes; missing or stale authoritative version state fails closed as conflict. Retryable transition retains only a typed operation with its authoritative expected token; conflict rolls the local lifecycle state back.
+PASS: invitation acceptance and join roll local membership back on any remote error, so no local-only membership depends on the in-memory outbound queue after restart.
+PASS: public metadata conversion compares the exact type-specific incoming key set before reading a feature flag, template, or notice.
+PASS: outbound queue capacity is explicit at 64 entries; a 65th retry is rejected and transition rolls local state back if its retry cannot be retained.
+
+Command form:
+! rg -n --glob '*.swift' 'CKContainer\.default|Firebase|URLSession|https?://|API[_-]?KEY|BEGIN (RSA|PRIVATE) KEY|publicDatabase.*(Room|Member|Result)|sharedCloudDatabase.*default' Modules/RoomData/Sources Modules/CloudData/Sources Modules/PublishedResultKit/Sources
+! rg -n --glob '*.swift' '\\b(payload|Data|Base64|JSONEncoder|JSONDecoder|CKAsset)\\b' Modules/CloudData/Sources Modules/RoomData/Sources Modules/PublishedResultKit/Sources
+! rg -n --glob '*.swift' '\\b(latitude|longitude|CLLocation|LocalRoutePath|HKWorkout|recorded(GPS|Sample)|providerSubject|shareURL)\\b' Modules/RoomData/Sources Modules/CloudData/Sources Modules/PublishedResultKit/Sources

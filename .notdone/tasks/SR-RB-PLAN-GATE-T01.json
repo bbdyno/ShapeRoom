@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-PLAN-GATE-T01",
+  "parent_goal_id": "SR-REBUILD-003",
+  "status": "PASS",
+  "dependencies": ["SR-RB-MODEL-T01", "SR-RB-CONTRACT-T01"],
+  "command": "scripts/verification/scan_rebuild_contracts.sh",
+  "verification_commands": [
+    "scripts/verification/scan_rebuild_contracts.sh",
+    "shasum -a 256 Documentation/ExecutionPlans/SR-REBUILD-003.md Documentation/ExecutionPlans/SR-CLOUD-SOCIAL-T02.md Documentation/ExecutionPlans/SR-DESIGN-SYSTEM-T02.md Documentation/ExecutionPlans/SR-HARNESS-T02.md Documentation/ExecutionPlans/SR-IOS-APP-T02.md Documentation/ExecutionPlans/SR-PURCHASE-T02.md Documentation/ExecutionPlans/SR-ROUTE-CORE-T02.md Documentation/ExecutionPlans/SR-TEST-AUTOMATION-T02.md .notdone/tasks/SR-RB-*.json",
+    "git diff --check"
+  ],
+  "allowed_paths": [
+    "Documentation/ExecutionPlans/SR-REBUILD-003.md",
+    "Documentation/ExecutionPlans/SR-CLOUD-SOCIAL-T02.md",
+    "Documentation/ExecutionPlans/SR-DESIGN-SYSTEM-T02.md",
+    "Documentation/ExecutionPlans/SR-HARNESS-T02.md",
+    "Documentation/ExecutionPlans/SR-IOS-APP-T02.md",
+    "Documentation/ExecutionPlans/SR-PURCHASE-T02.md",
+    "Documentation/ExecutionPlans/SR-ROUTE-CORE-T02.md",
+    "Documentation/ExecutionPlans/SR-TEST-AUTOMATION-T02.md",
+    ".notdone/tasks/SR-RB-PLAN-GATE-T01.json",
+    ".notdone/proofs/SR-RB-PLAN-GATE-T01/**"
+  ],
+  "required_verifier": "CONTRACT_REVIEWER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-RB-PLAN-GATE-T01"
+}

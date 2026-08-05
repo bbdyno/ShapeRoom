@@ -1,0 +1,7 @@
+# R10 current test-source coverage
+
+- Result-point records retain a 64-byte per-record budget and a 256-point maximum.
+- CKContainer-dependent factory and Apple transport tests explicitly skip before construction on simulator runners without the required entitlement.
+- Reservation, pending-local-commit, replay, and protocol/mock cases remain present in the CloudData test target.
+
+Execution status: no Xcode build or XCTest runtime was run for R10 by instruction. ROOT owns the current full G0 result; it is not represented here as local evidence.

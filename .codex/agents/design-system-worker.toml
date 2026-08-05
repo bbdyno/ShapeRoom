@@ -1,9 +1,13 @@
 name = "design_system_worker"
-description = "Terra High worker implementing the approved SwiftUI DesignSystem contract."
+description = "Terra Extra High worker implementing the approved SwiftUI DesignSystem contract."
 model = "gpt-5.6-terra"
-model_reasoning_effort = "high"
-plan_mode_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
+plan_mode_reasoning_effort = "xhigh"
 sandbox_mode = "workspace-write"
 developer_instructions = """
-Implement only the approved DesignSystem ExecPlan under Modules/DesignSystem and its tests/previews. Do not modify frozen public contracts or manifests. Self-verify and provide proof.
+Implement only the approved DesignSystem ExecPlan under Modules/DesignSystem,
+App/Resources, and the task's owned proof path. Resource asset/font manifests
+inside App/Resources are required outputs. Do not modify Project.swift,
+Workspace.swift, Tuist configuration, task JSON, or frozen public contracts.
+Self-verify and provide proof.
 """

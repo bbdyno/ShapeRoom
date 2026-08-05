@@ -1,0 +1,1 @@
+SELF_VERIFIED_WITH_GAPS: remediated T1 byte verification, focused static/typecheck, executable 4/5/8/Pro/Guest-Pass/rollback quota smoke, and generic read-only inspect-proof pass; global Tuist/bootstrap/XCTest verification is deferred to ROOT; independent Sol review and external StoreKit/CloudKit evidence remain pending.

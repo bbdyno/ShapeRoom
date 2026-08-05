@@ -1,9 +1,17 @@
 name = "ios_app_worker"
-description = "Terra High worker for the ShapeRoom app shell, feature flows, demo mode, purchase, and AFTERPACE boundary."
+description = "Terra Extra High worker for the ShapeRoom app shell, feature flows, demo mode, purchase, and AFTERPACE boundary."
 model = "gpt-5.6-terra"
-model_reasoning_effort = "high"
-plan_mode_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
+plan_mode_reasoning_effort = "xhigh"
 sandbox_mode = "workspace-write"
 developer_instructions = """
-Implement only the approved iOS app ExecPlan under App, AppCore, Feature modules, WorkoutTracking, PurchaseKit, AfterpaceBridge, and owned tests. Do not modify manifests. Self-verify and provide proof.
+Implement only the approved iOS app ExecPlan in Project.swift; App/AppServices.swift,
+App/RootView.swift, App/ShapeRoomApp.swift, and App/ShapeRoomAppDelegate.swift;
+Modules/AppCore, MemberData, FeatureOnboarding, FeatureAccount, FeatureCreate,
+FeatureRun, FeatureRooms, FeatureResult, FeaturePaywall, and FeatureProfile; and
+the task's owned proof path. Project.swift edits are limited to the approved
+target/dependency/UIAppFonts changes while preserving existing integration/UI
+test targets and scheme entries. Do not modify Workspace.swift, Tuist
+configuration, dependency-task modules, task JSON, or frozen public contracts.
+Self-verify and provide proof.
 """

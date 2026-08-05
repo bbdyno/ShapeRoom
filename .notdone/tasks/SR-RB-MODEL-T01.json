@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-MODEL-T01",
+  "parent_goal_id": "SR-REBUILD-003",
+  "status": "PASS",
+  "dependencies": [],
+  "command": "/Applications/ChatGPT.app/Contents/Resources/codex debug models",
+  "verification_commands": [
+    "/Applications/ChatGPT.app/Contents/Resources/codex debug models",
+    "rg -n 'model = \"gpt-5.6-sol\"|model_reasoning_effort = \"xhigh\"' .codex/config.toml",
+    "rg -n 'model = \"gpt-5.6-terra\"|model_reasoning_effort = \"xhigh\"' .codex/agents"
+  ],
+  "allowed_paths": [
+    ".codex/config.toml",
+    ".codex/agents/**",
+    ".notdone/tasks/SR-RB-MODEL-T01.json",
+    ".notdone/proofs/SR-RB-MODEL-T01/**"
+  ],
+  "required_verifier": "ROOT_ORCHESTRATOR:gpt-5.6-sol:xhigh",
+  "proof_path": ".notdone/proofs/SR-RB-MODEL-T01"
+}

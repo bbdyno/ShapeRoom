@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-IOS-APP-T01",
+  "components": [
+    {"surface": "Onboarding", "semantics": ["welcome", "local profile", "skip", "privacy explanation"]},
+    {"surface": "Create", "semantics": ["input selector", "local preview", "save", "local privacy label"]},
+    {"surface": "Run", "semantics": ["full-screen identifier", "dismiss control", "read-only import primer", "local-only manual result"]},
+    {"surface": "Rooms", "semantics": ["iCloud unavailable retry", "Create continuation", "private-room labels"]},
+    {"surface": "Results", "semantics": ["empty state", "local result detail", "coordinate-free recap"]},
+    {"surface": "Paywall", "semantics": ["optional context", "free alternative", "no-price unavailable state"]},
+    {"surface": "Me", "semantics": ["local profile", "privacy", "confirmed local reset"]}
+  ],
+  "control_minimum": "DesignSystem hit-minimum token",
+  "runtime_voiceover_dynamic_type": "NOT_RUN"
+}

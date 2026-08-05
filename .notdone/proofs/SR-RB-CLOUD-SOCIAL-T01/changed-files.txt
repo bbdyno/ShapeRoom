@@ -1,0 +1,9 @@
+Config/CloudKit/ShapeRoomCloudKitConfiguration.example.json
+Modules/CloudData/Sources/CloudData.swift
+Modules/CloudData/Tests/CloudDataTests.swift
+Modules/PublishedResultKit/Sources/PublishedResultKit.swift
+Modules/PublishedResultKit/Tests/PublishedResultKitTests.swift
+Modules/RoomData/Sources/RoomData.swift
+Modules/RoomData/Tests/RoomDataTests.swift
+
+No files outside the task-owned product/config roots were changed by this task. Proof-only artifacts are under this proof root.

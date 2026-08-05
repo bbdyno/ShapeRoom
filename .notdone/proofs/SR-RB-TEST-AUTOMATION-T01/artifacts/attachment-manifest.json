@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "attachments": [
+    {
+      "test_identifier": "ShapeRoomUITests/testCreateIsAvailableAfterLocalOnlyOnboardingAndSavesARoute",
+      "fixture_id": "local-create",
+      "attachment_name": "create-screen.png",
+      "sha256": "3e4571c0f776c5b07928e65bf3273a72e0c7218c5c1d9da9531156ae9186323f",
+      "png_signature": true,
+      "contains_raw_location_or_account_data": false
+    }
+  ]
+}

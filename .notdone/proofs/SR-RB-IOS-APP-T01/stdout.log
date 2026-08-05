@@ -1,0 +1,4 @@
+Focused target compilation summary: 10 owned feature targets and 10 owned XCTest targets exited 0.
+ROOT serialized Tuist generation and final ShapeRoom app target build exited 0 after the non-owned AppIcon input was present.
+The three required account/run/privacy static scans and git diff --check emitted no matches or diagnostics and exited 0.
+Runtime XCTest was not run.

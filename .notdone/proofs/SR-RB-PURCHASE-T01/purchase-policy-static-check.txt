@@ -1,0 +1,13 @@
+Command:
+task_storekit_files=$(rg -l '^import StoreKit$' Modules/PurchaseKit/Sources | LC_ALL=C tr '\n' ' ')
+[[ "$task_storekit_files" == "Modules/PurchaseKit/Sources/StoreKitProductionClient.swift " ]]
+! rg -n 'UserDefaults\.standard|fallbackPriceLabel.*(KRW|₩|\$)|DemoPurchaseProvider[^\n]*\.pro|CKContainer|publicCloudDatabase|sharedCloudDatabase|print\(|NSLog' Modules/PurchaseKit/Sources Modules/PurchaseKit/Tests
+! rg -n 'case grace[ ,}]|\.grace\b' Modules/PurchaseKit/Sources Modules/PurchaseKit/Tests
+
+Result: PASS purchase-policy-static-check
+
+Interpretation:
+- StoreKit imports appear only in StoreKitProductionClient.swift.
+- No standard UserDefaults ledger, fixed Korean/won/dollar fallback price, Demo Pro grant, public/shared CloudKit purchase path, or logging call was found.
+- The only grace code spelling is the canonical gracePeriod state.
+- A deprecated compatibility symbol named foundingAnnual remains source-only so separately owned legacy feature code continues to compile; it has no loadable configured identifier, no display price, and no purchase grant.

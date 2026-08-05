@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "goal_id": "SR-REBUILD-003",
+  "snapshot": "S0",
+  "captured_at": "2026-08-06T01:08:57Z",
+  "source_identity_policy": "HEAD_IS_CONTEXT_ONLY; BYTE_MANIFESTS_ARE_AUTHORITY",
+  "observed_head": "700143c7e854c8164285264bcc360339e3eecf3e",
+  "porcelain_v1_z_sha256": "03453d2db04e665b18fc9b118ce1b91065b22ce20f524ae7d8d354f466077d82",
+  "tracked_binary_diff_sha256": "db6a499932f0933b8a66965dc77716ac2fb7b1c8c970201a31a37791e78dc360",
+  "untracked_regular_file_count": 67,
+  "sorted_untracked_content_manifest_sha256": "e3f8395d682951e20e95151e7058d41e7e60fe48c90a0125eb4cd0e65c1c1e81",
+  "product_source_manifest": {
+    "roots": ["App", "Modules", "Config", "Tests", "Harness", "scripts", "Tuist", "Project.swift", "Workspace.swift"],
+    "regular_file_count": 94,
+    "sort": "LC_ALL=C path order",
+    "record": "sha256 two-spaces relative-path",
+    "aggregate_sha256": "fce546227d940ad64c482069c251bd76a833734732a7b4a22da291ebe9a35ecd"
+  },
+  "approved_plan_sha256": {
+    "SR-REBUILD-003": "1c2a59dfcc6ba7260af44a28723c56627051318ba3bb65b9aeb837cd07a36dfe",
+    "SR-CLOUD-SOCIAL-T02": "436672a83ce79837822f3fd74b48dfbf1a358925375d962e83992a3ef652f9de",
+    "SR-DESIGN-SYSTEM-T02": "cbf6ff9b524ad52e4c0925d9bae40cd27ce93eca1cbab9f5c38f1fc3508fd1a0",
+    "SR-HARNESS-T02": "ef2bfbfcb51f36a1df8c3152423a43e593fb1c680cf88ea5ae9d25b2d527b48c",
+    "SR-IOS-APP-T02": "9aa93e62abb28d5b4eeefe922e4fb9ec877b1bfd9f744437859c86793203084b",
+    "SR-PURCHASE-T02": "bd1f4d90554ef321d71f5c565d85f03251d9feccdfcc841dc3962e02f3191fbe",
+    "SR-ROUTE-CORE-T02": "75954150b090e3d663c3f10973469c0f0b59285ea2615b63c6bae0c095d784ea",
+    "SR-TEST-AUTOMATION-T02": "0a3fac15232bb3251e8417be2d3123ce2dd32554724c9076bbb8d567a6b9a3e5"
+  },
+  "plan_approval_sha256": "1c8dc45eb1a3c56fa658f99edd2ebbbf27005b8fc91c84c5d579e785698e789b",
+  "routing": {
+    "orchestrator": "gpt-5.6-sol/xhigh",
+    "implementation": "gpt-5.6-terra/xhigh",
+    "fallback_allowed": false,
+    "config_sha256": "5eb18b393702e71d554002201cf00822df954007424a66dfc74597cf171f78d7",
+    "model_verification_sha256": "c3425dd7a25d2bb8561bc130e008ecbf23561b1af7f8d9e9d52d812c7d7e08bb"
+  },
+  "notes": [
+    "S0 attributes the shared dirty worktree and does not reserve it.",
+    "Each worker must use its own allowed-path T0 and T1 manifests.",
+    "Proof files created after capture are outside product source identity."
+  ]
+}

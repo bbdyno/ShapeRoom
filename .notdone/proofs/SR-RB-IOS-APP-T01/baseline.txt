@@ -1,0 +1,9 @@
+task_id=SR-RB-IOS-APP-T01
+goal_id=SR-REBUILD-003
+source_identity=BYTE_MANIFESTS_ARE_AUTHORITY
+s0_context=.notdone/proofs/SR-REBUILD-003/S0-rebuild.json
+s0_context_sha256=1aa37f88a6707ca8cf2cab7d4d362b7589cd660165af00ed553532f22e9bfcd4
+t0_manifest=.notdone/proofs/SR-RB-IOS-APP-T01/T0-owned.json
+t0_manifest_sha256=4ff36e0c630e57168fd3bba351241a4b02568c867ceffa182b7e9c914c39a140
+t0_owned_aggregate_sha256=e631b82610665a54f6ed27136d41b73a8b3434d22b1bbab4499cbb34bd01535b
+note=The shared S0 context is a dispatch record, not a clean-worktree or sibling-ownership claim.

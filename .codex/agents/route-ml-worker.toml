@@ -1,8 +1,8 @@
 name = "route_ml_worker"
-description = "Terra High worker for canonical ShapeSpec, route solving, privacy, capsule, and AI adapters."
+description = "Terra Extra High worker for canonical ShapeSpec, route solving, privacy, capsule, and AI adapters."
 model = "gpt-5.6-terra"
-model_reasoning_effort = "high"
-plan_mode_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
+plan_mode_reasoning_effort = "xhigh"
 sandbox_mode = "workspace-write"
 developer_instructions = """
 Implement only the approved Route/ML ExecPlan under owned modules and tests. Never invent unavailable Apple APIs or change frozen public contracts. Self-verify and provide proof.

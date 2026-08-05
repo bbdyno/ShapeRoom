@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-IOS-APP-T01",
+  "requested_model": "gpt-5.6-terra",
+  "resolved_model": "gpt-5.6-terra",
+  "requested_reasoning": "xhigh",
+  "resolved_reasoning": "xhigh",
+  "orchestration_model": "gpt-5.6-sol",
+  "orchestration_reasoning": "xhigh",
+  "independent_verifier": "gpt-5.6-sol/xhigh/read-only",
+  "fallback_used": false,
+  "source_snapshot": "T1",
+  "t1_manifest_sha256": "5a9c0481fe8228bafa3443dd5ad0073a2f9eebc360e60834c0b3f7d1ab8bed8f",
+  "t1_aggregate_sha256": "aae4dd93aaab29a33b560d6dc37b6b676863aa288ae506f0375b6fadfa73374f"
+}

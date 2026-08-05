@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "goal_id": "SR-REBUILD-003",
+  "task_id": "SR-RB-PURCHASE-T01",
+  "shared_snapshot": "S0",
+  "path": ".notdone/proofs/SR-REBUILD-003/S0-rebuild.json",
+  "sha256": "1aa37f88a6707ca8cf2cab7d4d362b7589cd660165af00ed553532f22e9bfcd4",
+  "note": "Shared dirty-worktree context only; task ownership is established by T0-to-T1 under Modules/PurchaseKit."
+}

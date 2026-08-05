@@ -1,0 +1,3 @@
+T0 proof: T0-owned.json (aggregate 1685abc19e7c48462cad1230264ad8de8632d9106d929b33344882aa824d3716).
+T1 proof: T1-owned.json (275 entries; aggregate 7b7cf7e7bb28d92edf4473249dc40563f676dfe63b760ca806c8f74e18ad9726; manifest sha256 e40cdf422b5f508e00dac974bb4e60d4275eaec872221f64f11ff16fcdda07bd).
+The refrozen snapshot adds the opaque 1024px AppIcon packaging derivative, retains the intentional scheme-only font provenance adjustment, and removes only the parent `surface.*` accessibility identifier that masked leaf `tab.*` identifiers. All product/resource modifications are confined to Modules/DesignSystem/** and App/Resources/**. This task made no post-T1 product or resource writes.

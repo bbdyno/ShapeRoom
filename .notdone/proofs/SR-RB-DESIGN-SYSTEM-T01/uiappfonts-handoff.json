@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-DESIGN-SYSTEM-T01",
+  "font_manifest_sha256": "bbce1a86efd25ebe67a1cc9155c26d72027278dbfe973c0a5cbd7662d8e8fd72",
+  "required_uiappfonts_paths": [
+    "App/Resources/Fonts/GowunBatang-Regular.ttf",
+    "App/Resources/Fonts/GowunBatang-Bold.ttf",
+    "App/Resources/Fonts/NotoSansKR-wght.ttf"
+  ],
+  "expected_postscript_names": [
+    "GowunBatang-Regular",
+    "GowunBatang-Bold",
+    "NotoSansKR-Thin",
+    "NotoSansKR-ExtraLight",
+    "NotoSansKR-Light",
+    "NotoSansKR-Regular",
+    "NotoSansKR-Medium",
+    "NotoSansKR-SemiBold",
+    "NotoSansKR-Bold",
+    "NotoSansKR-ExtraBold",
+    "NotoSansKR-Black"
+  ],
+  "required_ios_task_result": "Generated ShapeRoom Info.plist UIAppFonts must equal required_uiappfonts_paths, then the app process must find every expected_postscript_name.",
+  "status": "PENDING_IOS_APP_HANDOFF"
+}

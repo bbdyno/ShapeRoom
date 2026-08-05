@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "task_id": "SR-RB-FINAL-VERIFY-T01",
+  "parent_goal_id": "SR-REBUILD-003",
+  "status": "PASS",
+  "dependencies": ["SR-RB-PLAN-GATE-T01", "SR-RB-TEST-AUTOMATION-T01"],
+  "command": "Harness/shaperoom-harness verify-master --goal SR-REBUILD-003 --task SR-RB-TEST-AUTOMATION-T01 --product-manifest .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/S1-product.json --control-manifest .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/C1-control.json --read-only",
+  "verification_commands": [
+    "scripts/verification/verify_master_readonly.sh --product-manifest .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/S1-product.json --control-manifest .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/C1-control.json --proof-dir .notdone/proofs/SR-RB-TEST-AUTOMATION-T01",
+    "Harness/shaperoom-harness inspect-proof --goal SR-REBUILD-003 --task SR-RB-TEST-AUTOMATION-T01 --task-manifest .notdone/proofs/SR-RB-TEST-AUTOMATION-T01/T1-owned.json --read-only",
+    "git diff --check"
+  ],
+  "allowed_paths": [
+    "Documentation/Verification/RebuildFinalVerification.md",
+    ".notdone/proofs/SR-RB-FINAL-VERIFY-T01/**"
+  ],
+  "required_verifier": "INTEGRATION_VERIFIER:gpt-5.6-sol:xhigh:read-only",
+  "proof_path": ".notdone/proofs/SR-RB-FINAL-VERIFY-T01"
+}
