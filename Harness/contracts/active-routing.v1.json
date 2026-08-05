@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "goal_id": "SR-REBUILD-003",
+  "implementation": {
+    "HARNESS_WORKER": {
+      "agent": "harness_worker",
+      "model": "gpt-5.6-terra",
+      "reasoning": "xhigh",
+      "sandbox_mode": "workspace-write",
+      "config_path": ".codex/agents/harness-worker.toml"
+    },
+    "TEST_AUTOMATION_WORKER": {
+      "agent": "test_automation_worker",
+      "model": "gpt-5.6-terra",
+      "reasoning": "xhigh",
+      "sandbox_mode": "workspace-write",
+      "config_path": ".codex/agents/test-automation-worker.toml"
+    },
+    "PURCHASE_WORKER": {
+      "agent": "purchase_worker",
+      "model": "gpt-5.6-terra",
+      "reasoning": "xhigh",
+      "sandbox_mode": "workspace-write",
+      "config_path": ".codex/agents/purchase-worker.toml"
+    }
+  },
+  "reviewer": {
+    "agent": "integration_verifier",
+    "model": "gpt-5.6-sol",
+    "reasoning": "xhigh",
+    "sandbox_mode": "read-only",
+    "config_path": ".codex/agents/integration-verifier.toml"
+  },
+  "config_files": [
+    {
+      "path": ".codex/config.toml",
+      "sha256": "5eb18b393702e71d554002201cf00822df954007424a66dfc74597cf171f78d7"
+    },
+    {
+      "path": ".codex/agents/harness-worker.toml",
+      "sha256": "1037ea87c23177c4fdcc27fa23084e218a133318ce52daa1c0e558f3800b59ea"
+    },
+    {
+      "path": ".codex/agents/test-automation-worker.toml",
+      "sha256": "69331988fc6af1fae7e8f5a457255e0b5f5dcd544c1132836d2cc9e0a6d620f4"
+    },
+    {
+      "path": ".codex/agents/purchase-worker.toml",
+      "sha256": "dde7a0a4d01445044e65dca9fe0fd8929dc64755835c4c895cfeb7c454a7338a"
+    },
+    {
+      "path": ".codex/agents/integration-verifier.toml",
+      "sha256": "bb849161fb688c99aa8f77b03c6e9bc0a3658a13262d050e3942c853b9c080c2"
+    },
+    {
+      "path": ".codex/agents/terra-plan-author.toml",
+      "sha256": "eb540977f23bf9e155c17df3a7bd9cfb2a2c8f36f7038cabed0f8c08ebd63667"
+    },
+    {
+      "path": ".codex/agents/cloudkit-worker.toml",
+      "sha256": "5e90beaf4f572ab1becd5c607ed70789c896ced16a4bfe84aa00efeb5bf3c7c7"
+    },
+    {
+      "path": ".codex/agents/design-system-worker.toml",
+      "sha256": "a066a39d10fee5788102d658bc7b1da38ea0aafb2dd3600513b45e8f7fb20589"
+    },
+    {
+      "path": ".codex/agents/ios-app-worker.toml",
+      "sha256": "226ff77bb75f6ec97a0b6df3bcf7ae390fe1483ec7d6ce71527b164eda4304aa"
+    },
+    {
+      "path": ".codex/agents/route-ml-worker.toml",
+      "sha256": "7cf6adf55ef40bddadc26cde25718beaca786440e6742280f32de003f4a044c2"
+    }
+  ],
+  "model_evidence": {
+    "task_id": "SR-RB-MODEL-T01",
+    "verification_path": ".notdone/proofs/SR-RB-MODEL-T01/verification.json",
+    "catalog_path": ".notdone/proofs/SR-RB-MODEL-T01/model-catalog.json"
+  }
+}

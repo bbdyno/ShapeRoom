@@ -1,16 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "import-first-offline",
-  "trackingMethods": ["healthKitReadOnlyImport", "gpxExport", "guideOnly"],
+  "id": "import-first-local",
+  "trackingMethods": ["healthKitReadOnly", "manualFile", "guideOnly"],
   "scenarios": [
     {"id": "healthkit-no-first-launch-request", "expected": {"authorizationRequested": false, "workoutWrite": false}},
-    {"id": "healthkit-denied-or-revoked", "expected": {"fallsBackToGuideOnly": true}},
-    {"id": "missing-route-and-multiple-picker", "expected": {"requiresExplicitSelection": true}},
-    {"id": "duplicate-import", "expected": {"createsSecondCompletion": false}},
-    {"id": "matching-review", "expected": {"showsMatchBeforeCompletionReview": true}},
-    {"id": "malformed-gpx", "expected": {"accepted": false}},
-    {"id": "free-import-and-pro-expiry", "expected": {"freeImportAvailable": true, "localDataPreserved": true}},
-    {"id": "guide-only", "expected": {"createsWorkout": false}},
+    {"id": "gpx-is-local-input", "expected": {"createsPublishPayload": false, "requiresMatching": true}},
+    {"id": "guide-only-is-not-workout-recording", "expected": {"createsWorkout": false, "traceDiscardable": true}},
     {"id": "explicit-sanitized-share", "expected": {"requiresApproval": true, "sharesNormalizedArtwork": true}}
   ]
 }

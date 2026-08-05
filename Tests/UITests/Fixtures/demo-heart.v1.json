@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "demo-heart-offline",
-  "launchArguments": ["-SRResetMemberState", "-SRDemoAccount", "-SRDemoFixture", "heart", "-SRDisableExternalServices", "YES"],
-  "steps": ["account.demo.signin", "tab.create", "create.map", "create.offline-demo", "demo.choose", "demo.candidate", "demo.start", "run.tracking-method", "run.method.guideOnly", "run.method.continue", "run.guide.map", "demo.finish", "run.sanitized-confirmation", "run.room-submit", "run.reveal-result", "result.title"],
-  "expectedIdentifiers": ["account.gate", "account.demo.signin", "tab.dock.create", "tab.create", "create.location-source", "create.map", "create.offline-demo", "demo.choose", "demo.candidate", "demo.start", "run.tracking-method", "run.method.guideOnly", "run.method.continue", "run.guide.map", "run.sanitized-confirmation", "run.room-submit", "run.reveal-result", "result.title", "privacy.preview"],
-  "expectedTextTokens": ["DEMO", "Result"],
-  "screenshotName": "demo-result.png"
+  "id": "local-first-four-tabs",
+  "launchArguments": ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+  "steps": ["onboarding.local", "tab.create", "Generate local preview", "Local route candidate", "Save local route", "run.fullscreen", "Save manual local result", "Save local result", "tab.results"],
+  "expectedIdentifiers": ["onboarding.local", "tab.create", "tab.rooms", "tab.results", "tab.me", "run.fullscreen"],
+  "expectedTextTokens": ["Local result timeline", "Private, invitation-only rooms", "Your local ShapeRoom"],
+  "screenshotName": "not-run-by-focused-compile"
 }

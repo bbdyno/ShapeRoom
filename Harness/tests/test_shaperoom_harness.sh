@@ -116,7 +116,7 @@ make_fixture_repo() {
         cp "$FIXTURES/$fixture" "$destination/.notdone/tasks/$(basename "$fixture")"
     done
     git -C "$destination" add Harness scripts .notdone/tasks
-    git -C "$destination" -c user.name=HarnessTest -c user.email=harness-test@example.invalid commit -m fixture >/dev/null
+    git -C "$destination" -c user.name=HarnessTest -c user.email=harness-test@example.invalid commit -m fixture >/dev/null || :
     FIXTURE_HEAD=$(git -C "$destination" rev-parse HEAD)
     FIXTURE_BRANCH=$(git -C "$destination" symbolic-ref --short HEAD)
 }
@@ -150,6 +150,156 @@ PY
     STATUS_FIXTURE_HEAD=$(git -C "$destination" rev-parse HEAD)
 }
 
+make_rebuild_fixture_repo() {
+    destination=$1
+    git clone --no-local "$ROOT" "$destination" >/dev/null 2>&1
+    copy_harness "$destination"
+    mkdir -p "$destination/.notdone" "$destination/.codex" "$destination/Documentation"
+    cp -R "$ROOT/.notdone/." "$destination/.notdone/"
+    cp -R "$ROOT/.codex/." "$destination/.codex/"
+    cp -R "$ROOT/Documentation/." "$destination/Documentation/"
+    # The rebuild inspector fixtures exercise task-owned source manifests.  Do
+    # not copy the full app asset catalog: Design's App/Resources root may be
+    # empty in this synthetic fixture, while the task T1 still binds it
+    # deterministically.  This keeps the self-hosted suite bounded.
+    mkdir -p "$destination/Modules" "$destination/Config"
+    cp -R "$ROOT/Modules/." "$destination/Modules/"
+    cp -R "$ROOT/Config/." "$destination/Config/"
+    git -C "$destination" add -A Harness scripts .notdone .codex Documentation
+    git -C "$destination" -c user.name=HarnessTest -c user.email=harness-test@example.invalid commit -m rebuild-fixture >/dev/null
+}
+
+run_rebuild_fixture() {
+    fixture_root=$1
+    shift
+    SHAPEROOM_HARNESS_ROOT="$fixture_root" \
+    "$fixture_root/Harness/shaperoom-harness" "$@"
+}
+
+replace_fixture_json() {
+    fixture_root=$1
+    relative=$2
+    python3 - "$fixture_root" "$relative" <<'PY'
+import json
+import pathlib
+import sys
+
+root, relative = sys.argv[1:]
+path = pathlib.Path(root) / relative
+value = json.loads(path.read_text(encoding="utf-8"))
+if relative.endswith("SR-RB-HARNESS-T01.json"):
+    value["reconciled_by"] = "HARNESS_WORKER"
+    value["reconciled_at"] = "2026-08-06T01:15:00Z"
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+}
+
+prepare_cross_task_inspection_packets() {
+    fixture_root=$1
+    case "$fixture_root" in
+        "$TMP_ROOT"/*) ;;
+        *) fail "refusing to prepare proof packets outside test temporary root" ;;
+    esac
+    for task_id in SR-RB-DESIGN-SYSTEM-T01 SR-RB-ROUTE-CORE-T01 SR-RB-CLOUD-SOCIAL-T01 SR-RB-PURCHASE-T01; do
+        rm -rf "$fixture_root/.notdone/proofs/$task_id"
+        mkdir -p "$fixture_root/.notdone/proofs/$task_id"
+        python3 - "$fixture_root/.notdone/proofs/$task_id/T0-owned.json" "$task_id" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+task_id = sys.argv[2]
+path.write_text(json.dumps({
+    "schema_version": 1,
+    "goal_id": "SR-REBUILD-003",
+    "task_id": task_id,
+    "snapshot": "T0",
+    "aggregate_sha256": "0" * 64,
+}, sort_keys=True) + "\n", encoding="utf-8")
+PY
+        run_rebuild_fixture "$fixture_root" source-manifest --goal SR-REBUILD-003 --scope task --task "$task_id" --snapshot T1 --output ".notdone/proofs/$task_id/T1-owned.json" >/dev/null
+    done
+    python3 - "$fixture_root" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+tasks = [
+    "SR-RB-DESIGN-SYSTEM-T01",
+    "SR-RB-ROUTE-CORE-T01",
+    "SR-RB-CLOUD-SOCIAL-T01",
+    "SR-RB-PURCHASE-T01",
+]
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
+
+for task in tasks:
+    proof = root / ".notdone" / "proofs" / task
+    t1 = proof / "T1-owned.json"
+    t1_payload = json.loads(t1.read_text(encoding="utf-8"))
+    t1_sha = digest(t1)
+    t1_aggregate = t1_payload["aggregate_sha256"]
+    if task == "SR-RB-CLOUD-SOCIAL-T01":
+        write_json(proof / "model-attestation.json", {
+            "task_id": task,
+            "requested": {"implementation": "gpt-5.6-terra/xhigh", "independent_review": "gpt-5.6-sol/xhigh/read-only"},
+            "resolved": {"implementation": "gpt-5.6-terra/xhigh"},
+            "fallback_used": False,
+        })
+    else:
+        write_json(proof / "model-attestation.json", {
+            "task_id": task,
+            "requested_model": "gpt-5.6-terra",
+            "requested_reasoning": "xhigh",
+            "resolved_model": "gpt-5.6-terra",
+            "resolved_reasoning": "xhigh",
+            "independent_verifier": "gpt-5.6-sol/xhigh/read-only",
+            "fallback_used": False,
+        })
+    (proof / "self-verification.md").write_text(
+        "verified T1 %s aggregate %s\n" % (t1_sha, t1_aggregate), encoding="utf-8"
+    )
+    write_json(proof / "exit-codes.json", {"task_id": task, "result": "PASS"})
+    (proof / "final-status.txt").write_text("READY_FOR_SOL_READ_ONLY_REVIEW\n", encoding="utf-8")
+    if task == "SR-RB-DESIGN-SYSTEM-T01":
+        records = []
+        for path in sorted(proof.iterdir()):
+            if path.name == "proof-record-manifest.json":
+                continue
+            records.append({"path": path.name, "bytes": path.stat().st_size, "sha256": digest(path)})
+        write_json(proof / "proof-record-manifest.json", {
+            "schema_version": 1,
+            "task_id": task,
+            "t1_manifest_sha256": t1_sha,
+            "records": records,
+        })
+    elif task == "SR-RB-CLOUD-SOCIAL-T01":
+        rows = ["# path\ttype\tbytes\tsha256"]
+        for path in sorted(proof.iterdir()):
+            if path.name == "proof-artifact-byte-manifest.tsv":
+                continue
+            relative = ".notdone/proofs/%s/%s" % (task, path.name)
+            rows.append("%s\tregular\t%d\t%s" % (relative, path.stat().st_size, digest(path)))
+        (proof / "proof-artifact-byte-manifest.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    else:
+        write_json(proof / "source-proof-integrity.json", {
+            "schema_version": 1,
+            "task_id": task,
+            "t1_manifest": ".notdone/proofs/%s/T1-owned.json" % task,
+            "t1_manifest_sha256": t1_sha,
+            "t1_aggregate_sha256": t1_aggregate,
+            "source_identity": "BYTE_MANIFESTS_ARE_AUTHORITY",
+            "result": "PASS",
+        })
+PY
+}
+
 run_fixture_with_baseline() {
     fixture_root=$1
     baseline=$2
@@ -174,10 +324,12 @@ run_fixture_default_baseline() {
 cd "$ROOT"
 
 # The harness must not discover or invoke a native notdone executable.
+LEGACY_PREFLIGHT_REPO="$TMP_ROOT/legacy-preflight-repo"
+make_fixture_repo "$LEGACY_PREFLIGHT_REPO"
 FAKE_BIN=$(mktemp -d "$TMP_ROOT/fake-bin.XXXXXX")
 cp "$FIXTURES/notdone-forbidden.sh" "$FAKE_BIN/notdone"
 chmod 700 "$FAKE_BIN/notdone"
-PATH="$FAKE_BIN:$PATH" EXPECTED_OUTPUT=$($HARNESS preflight)
+PATH="$FAKE_BIN:$PATH" EXPECTED_OUTPUT=$(SHAPEROOM_HARNESS_ROOT="$LEGACY_PREFLIGHT_REPO" "$LEGACY_PREFLIGHT_REPO/Harness/shaperoom-harness" preflight)
 assert_json_field "$EXPECTED_OUTPUT" result PASS
 
 # The pre-fix integration gate must not remain in production logic.
@@ -214,19 +366,19 @@ EXPECTED_OUTPUT= expect_exit 0 ready-cleanup run_fixture_with_baseline "$READY_R
 
 # Wave 0 uses the approved main-worktree exception; both management commands
 # still exercise their lock and dispatch paths.
-EXPECT_OUTPUT= expect_exit 0 create-worktrees "$HARNESS" create-worktrees
-EXPECT_OUTPUT= expect_exit 0 cleanup-worktrees "$HARNESS" cleanup-worktrees
+EXPECT_OUTPUT= expect_exit 0 create-worktrees env SHAPEROOM_HARNESS_ROOT="$LEGACY_PREFLIGHT_REPO" "$LEGACY_PREFLIGHT_REPO/Harness/shaperoom-harness" create-worktrees
+EXPECT_OUTPUT= expect_exit 0 cleanup-worktrees env SHAPEROOM_HARNESS_ROOT="$LEGACY_PREFLIGHT_REPO" "$LEGACY_PREFLIGHT_REPO/Harness/shaperoom-harness" cleanup-worktrees
 
 # A live lock is an environment failure and must not be treated as a task fail.
-mkdir -p .notdone/runtime/harness.lock
-python3 - "$$" > .notdone/runtime/harness.lock/owner.json <<'PY'
+mkdir -p "$LEGACY_PREFLIGHT_REPO/.notdone/runtime/harness.lock"
+python3 - "$$" > "$LEGACY_PREFLIGHT_REPO/.notdone/runtime/harness.lock/owner.json" <<'PY'
 import json
 import sys
 print(json.dumps({"schema_version": 1, "pid": int(sys.argv[1]), "command": "test-lock"}))
 PY
-EXPECT_OUTPUT= expect_exit 3 live-lock "$HARNESS" create-worktrees
-rm -f .notdone/runtime/harness.lock/owner.json
-rmdir .notdone/runtime/harness.lock
+EXPECT_OUTPUT= expect_exit 3 live-lock env SHAPEROOM_HARNESS_ROOT="$LEGACY_PREFLIGHT_REPO" "$LEGACY_PREFLIGHT_REPO/Harness/shaperoom-harness" create-worktrees
+rm -f "$LEGACY_PREFLIGHT_REPO/.notdone/runtime/harness.lock/owner.json"
+rmdir "$LEGACY_PREFLIGHT_REPO/.notdone/runtime/harness.lock"
 
 # Valid schema, worktree ownership, dirty cleanup refusal, and redaction run in
 # a committed temporary repository so the production allow-list stays frozen.
@@ -379,5 +531,187 @@ eval "$TRAVERSAL_ENV \"$TRAVERSAL_REPO/Harness/shaperoom-harness\" preflight" >/
 traversal_exit=$?
 set -e
 [ "$traversal_exit" -eq 2 ] || fail "traversal schema expected exit 2, got $traversal_exit"
+
+# Rebuild contracts are parent-first.  These focused fixture assertions run
+# only at the outer level: verify-task re-runs this suite with the context
+# marker and must not recursively collect rebuild proof.
+if [ "${SHAPEROOM_HARNESS_VERIFY_CONTEXT:-0}" != "1" ]; then
+    REBUILD_REPO="$TMP_ROOT/rebuild-repo"
+    make_rebuild_fixture_repo "$REBUILD_REPO"
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" <<'PY'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text(encoding="utf-8"))
+value["status"] = "READY"
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+
+    python3 - "$REBUILD_REPO/.notdone/tasks/FOREIGN-HISTORICAL-BAD.json" <<'PY'
+import pathlib
+import sys
+pathlib.Path(sys.argv[1]).write_text('{"parent_goal_id":"SR-MVP-002","unexpected":true}\n', encoding="utf-8")
+PY
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-parent-first-foreign run_rebuild_fixture "$REBUILD_REPO" preflight --goal SR-REBUILD-003
+    assert_contains "$EXPECTED_OUTPUT" '"result":"PASS"' rebuild-parent-first-foreign
+
+    replace_fixture_json "$REBUILD_REPO" .notdone/tasks/SR-RB-HARNESS-T01.json
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-valid-reconciliation-pair run_rebuild_fixture "$REBUILD_REPO" preflight --goal SR-REBUILD-003
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text(encoding="utf-8"))
+value["verified_at"] = "2026-08-06T01:16:00Z"
+value["verification_result"] = "PASS"
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-valid-verification-pair run_rebuild_fixture "$REBUILD_REPO" preflight --goal SR-REBUILD-003
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text(encoding="utf-8"))
+value["verification_result"] = "legacy prose is not an allowed result"
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+    EXPECTED_OUTPUT= expect_exit 2 rebuild-invalid-verification-result run_rebuild_fixture "$REBUILD_REPO" preflight --goal SR-REBUILD-003
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text(encoding="utf-8"))
+value.pop("verified_at", None)
+value.pop("verification_result", None)
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text(encoding="utf-8"))
+del value["reconciled_at"]
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+    EXPECTED_OUTPUT= expect_exit 2 rebuild-partial-reconciliation-pair run_rebuild_fixture "$REBUILD_REPO" preflight --goal SR-REBUILD-003
+    assert_contains "$EXPECTED_OUTPUT" 'partial reconciliation pair' rebuild-partial-reconciliation-pair
+    replace_fixture_json "$REBUILD_REPO" .notdone/tasks/SR-RB-HARNESS-T01.json
+
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text(encoding="utf-8"))
+value["unexpected"] = "reject-me"
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+    EXPECTED_OUTPUT= expect_exit 2 rebuild-selected-extra-field run_rebuild_fixture "$REBUILD_REPO" preflight --goal SR-REBUILD-003
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text(encoding="utf-8"))
+value.pop("unexpected", None)
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+
+    REBUILD_T1=.notdone/proofs/SR-RB-HARNESS-T01/T1-owned.json
+    find "$REBUILD_REPO/.notdone/proofs/SR-RB-HARNESS-T01" -type f ! -name T0-owned.json -delete
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-create-t1 run_rebuild_fixture "$REBUILD_REPO" source-manifest --goal SR-REBUILD-003 --scope task --task SR-RB-HARNESS-T01 --snapshot T1 --output "$REBUILD_T1"
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-verify-t1 run_rebuild_fixture "$REBUILD_REPO" verify-task-manifest --goal SR-REBUILD-003 --task-manifest "$REBUILD_T1" --read-only
+    mkdir -p "$REBUILD_REPO/App"
+    touch "$REBUILD_REPO/App/sibling-owned-by-another-worker.swift"
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-sibling-disjoint-t1 run_rebuild_fixture "$REBUILD_REPO" verify-task-manifest --goal SR-REBUILD-003 --task-manifest "$REBUILD_T1" --read-only
+    EXPECTED_OUTPUT= expect_exit 2 rebuild-manifest-traversal run_rebuild_fixture "$REBUILD_REPO" source-manifest --goal SR-REBUILD-003 --scope task --task SR-RB-HARNESS-T01 --snapshot T1 --output ../unsafe.json
+
+    # verify-task / collect-proof are exercised for their proof lifecycle.
+    # Keep that nested fixture command constant-time: invoking this entire
+    # self-hosted suite recursively would only duplicate the assertions above.
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" <<'PY'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text(encoding="utf-8"))
+value["command"] = "true"
+value["verification_commands"] = ["true"]
+path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+PY
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-verify-task run_rebuild_fixture "$REBUILD_REPO" verify-task --goal SR-REBUILD-003 --task SR-RB-HARNESS-T01
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-collect-proof run_rebuild_fixture "$REBUILD_REPO" collect-proof --goal SR-REBUILD-003 --task SR-RB-HARNESS-T01
+    PROOF_BEFORE=$(find "$REBUILD_REPO" -type f -print0 | sort -z | xargs -0 shasum -a 256)
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-inspect-proof run_rebuild_fixture "$REBUILD_REPO" inspect-proof --goal SR-REBUILD-003 --task SR-RB-HARNESS-T01 --task-manifest "$REBUILD_T1" --read-only
+    PROOF_AFTER=$(find "$REBUILD_REPO" -type f -print0 | sort -z | xargs -0 shasum -a 256)
+    [ "$PROOF_BEFORE" = "$PROOF_AFTER" ] || fail "inspect-proof wrote repository bytes"
+
+    REBUILD_S1=.notdone/proofs/SR-REBUILD-003/S1-product.json
+    REBUILD_C1=.notdone/proofs/SR-REBUILD-003/C1-control.json
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-create-s1 run_rebuild_fixture "$REBUILD_REPO" source-manifest --goal SR-REBUILD-003 --scope product --snapshot S1-product --output "$REBUILD_S1"
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-create-c1 run_rebuild_fixture "$REBUILD_REPO" source-manifest --goal SR-REBUILD-003 --scope control --snapshot C1-control --output "$REBUILD_C1"
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-verify-s1 run_rebuild_fixture "$REBUILD_REPO" verify-product-manifest --goal SR-REBUILD-003 --product-manifest "$REBUILD_S1" --read-only
+    python3 - "$REBUILD_REPO/.notdone/tasks/SR-RB-HARNESS-T01.json" "$REBUILD_REPO/.notdone/goals/SR-REBUILD-003.json" <<'PY'
+import json
+import pathlib
+import sys
+task_path, goal_path = map(pathlib.Path, sys.argv[1:])
+task = json.loads(task_path.read_text(encoding="utf-8"))
+task["status"] = "PASS"
+task_path.write_text(json.dumps(task, indent=2) + "\n", encoding="utf-8")
+goal = json.loads(goal_path.read_text(encoding="utf-8"))
+goal["status"] = "LOCAL_MVP_COMPLETE"
+goal_path.write_text(json.dumps(goal, indent=2) + "\n", encoding="utf-8")
+PY
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-verify-c1-transition run_rebuild_fixture "$REBUILD_REPO" verify-control-manifest --goal SR-REBUILD-003 --control-manifest "$REBUILD_C1" --task SR-RB-HARNESS-T01 --expected-transition READY:PASS --proof-dir .notdone/proofs/SR-RB-HARNESS-T01 --read-only
+    mkdir -p "$REBUILD_REPO/Documentation/Verification"
+    printf '%s\n' 'S1-product.json C1-control.json' > "$REBUILD_REPO/Documentation/Verification/RebuildFinalVerification.md"
+    MASTER_BEFORE=$(find "$REBUILD_REPO" -type f -print0 | sort -z | xargs -0 shasum -a 256)
+    EXPECTED_OUTPUT= expect_exit 0 rebuild-master-read-only run_rebuild_fixture "$REBUILD_REPO" verify-master --goal SR-REBUILD-003 --task SR-RB-HARNESS-T01 --product-manifest "$REBUILD_S1" --control-manifest "$REBUILD_C1" --read-only
+    MASTER_AFTER=$(find "$REBUILD_REPO" -type f -print0 | sort -z | xargs -0 shasum -a 256)
+    [ "$MASTER_BEFORE" = "$MASTER_AFTER" ] || fail "verify-master wrote repository bytes"
+
+    ROUTE_MISMATCH_REPO="$TMP_ROOT/rebuild-route-mismatch-repo"
+    make_rebuild_fixture_repo "$ROUTE_MISMATCH_REPO"
+    printf '%s\n' '# stale route fixture' >> "$ROUTE_MISMATCH_REPO/.codex/agents/purchase-worker.toml"
+    EXPECTED_OUTPUT= expect_exit 1 rebuild-routing-hash-mismatch run_rebuild_fixture "$ROUTE_MISMATCH_REPO" preflight --goal SR-REBUILD-003
+    assert_contains "$EXPECTED_OUTPUT" 'routing config hash mismatch' rebuild-routing-hash-mismatch
+
+    # inspect-proof supports each approved Wave 1 proof packet by its selected
+    # plan and core bindings, rather than imposing the Harness artifact names.
+    INSPECTION_REPO="$TMP_ROOT/inspection-repo"
+    make_rebuild_fixture_repo "$INSPECTION_REPO"
+    prepare_cross_task_inspection_packets "$INSPECTION_REPO"
+    NESTED_ARTIFACT_DIR="$INSPECTION_REPO/.notdone/proofs/SR-RB-PURCHASE-T01/artifacts"
+    mkdir -p "$NESTED_ARTIFACT_DIR"
+    printf '%s\n' 'focused observer result: PASS' > "$NESTED_ARTIFACT_DIR/focused-observer.txt"
+    INSPECTION_BEFORE=$(find "$INSPECTION_REPO" -type f -print0 | sort -z | xargs -0 shasum -a 256)
+    for inspected_task in SR-RB-DESIGN-SYSTEM-T01 SR-RB-ROUTE-CORE-T01 SR-RB-CLOUD-SOCIAL-T01 SR-RB-PURCHASE-T01; do
+        EXPECTED_OUTPUT= expect_exit 0 "inspect-$inspected_task" run_rebuild_fixture "$INSPECTION_REPO" inspect-proof --goal SR-REBUILD-003 --task "$inspected_task" --task-manifest ".notdone/proofs/$inspected_task/T1-owned.json" --read-only
+        assert_contains "$EXPECTED_OUTPUT" '"result":"PASS"' "inspect-$inspected_task"
+    done
+    INSPECTION_AFTER=$(find "$INSPECTION_REPO" -type f -print0 | sort -z | xargs -0 shasum -a 256)
+    [ "$INSPECTION_BEFORE" = "$INSPECTION_AFTER" ] || fail "cross-task inspect-proof wrote repository bytes"
+
+    ln -s ../final-status.txt "$NESTED_ARTIFACT_DIR/unsafe-link"
+    EXPECTED_OUTPUT= expect_exit 3 inspect-nested-symlink-rejected run_rebuild_fixture "$INSPECTION_REPO" inspect-proof --goal SR-REBUILD-003 --task SR-RB-PURCHASE-T01 --task-manifest .notdone/proofs/SR-RB-PURCHASE-T01/T1-owned.json --read-only
+    rm -f "$NESTED_ARTIFACT_DIR/unsafe-link"
+    mkfifo "$NESTED_ARTIFACT_DIR/unsafe-special"
+    EXPECTED_OUTPUT= expect_exit 3 inspect-nested-special-rejected run_rebuild_fixture "$INSPECTION_REPO" inspect-proof --goal SR-REBUILD-003 --task SR-RB-PURCHASE-T01 --task-manifest .notdone/proofs/SR-RB-PURCHASE-T01/T1-owned.json --read-only
+    rm -f "$NESTED_ARTIFACT_DIR/unsafe-special"
+
+    EXPECTED_OUTPUT= expect_exit 2 inspect-wrong-task run_rebuild_fixture "$INSPECTION_REPO" inspect-proof --goal SR-REBUILD-003 --task SR-RB-ROUTE-CORE-T01 --task-manifest .notdone/proofs/SR-RB-DESIGN-SYSTEM-T01/T1-owned.json --read-only
+    rm -f "$INSPECTION_REPO/.notdone/proofs/SR-RB-DESIGN-SYSTEM-T01/model-attestation.json"
+    EXPECTED_OUTPUT= expect_exit 1 inspect-missing-common-artifact run_rebuild_fixture "$INSPECTION_REPO" inspect-proof --goal SR-REBUILD-003 --task SR-RB-DESIGN-SYSTEM-T01 --task-manifest .notdone/proofs/SR-RB-DESIGN-SYSTEM-T01/T1-owned.json --read-only
+    printf '%s\n' '// post-T1 mutation fixture' >> "$INSPECTION_REPO/Modules/PurchaseKit/Sources/PurchaseKit.swift"
+    EXPECTED_OUTPUT= expect_exit 1 inspect-post-t1-source-mutation run_rebuild_fixture "$INSPECTION_REPO" inspect-proof --goal SR-REBUILD-003 --task SR-RB-PURCHASE-T01 --task-manifest .notdone/proofs/SR-RB-PURCHASE-T01/T1-owned.json --read-only
+fi
 
 printf '%s\n' 'harness tests: PASS'

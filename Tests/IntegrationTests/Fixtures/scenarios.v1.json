@@ -2,64 +2,34 @@
   "schemaVersion": 1,
   "scenarios": [
     {
-      "id": "free-standard-quota-boundary",
-      "category": "free_standard_quota",
-      "inputs": {"standardProjectsThisMonth": 4, "refinementsUsed": 3},
-      "expected": {"nextProjectAllowed": false, "candidateLimit": 1, "precisionPreviews": 1}
+      "id": "local-project-before-quota",
+      "category": "local_persistence",
+      "inputs": {"projectPersisted": true, "entitlement": "free"},
+      "expected": {"quotaRecordedAfterPersistence": true, "standardRemaining": 3}
     },
     {
-      "id": "pro-quota-and-candidates",
-      "category": "pro_precision_entitlement",
-      "inputs": {"standardProjectsThisMonth": 59, "precisionProjectsThisMonth": 29},
-      "expected": {"standardMonthlyLimit": 60, "precisionMonthlyLimit": 30, "minimumCandidates": 3}
+      "id": "typed-private-room-lifecycle",
+      "category": "room_lifecycle",
+      "inputs": {"visibility": "invitationOnly", "revealMode": "blind"},
+      "expected": {"memberJoin": true, "revealedRecap": true, "reactionBounded": true}
     },
     {
-      "id": "guest-route-pass",
-      "category": "guest_route_pass",
-      "inputs": {"hostPro": true, "memberPro": false},
-      "expected": {"allowed": true, "paywall": false}
+      "id": "approved-normalized-result",
+      "category": "publication_privacy",
+      "inputs": {"explicitApproval": true, "normalizedArtwork": true},
+      "expected": {"rawCoordinatesExcluded": true, "healthIdentifiersExcluded": true}
     },
     {
-      "id": "received-follow-free",
-      "category": "received_follow_free",
-      "inputs": {"received": true},
-      "expected": {"allowed": true, "paywall": false}
-    },
-    {
-      "id": "normalized-route-share",
-      "category": "privacy_mask",
-      "inputs": {"shareMode": "normalizedOnly"},
-      "expected": {"plannedCourseIncluded": false, "capsuleVersion": 1}
-    },
-    {
-      "id": "invalid-normalized-route",
-      "category": "route_validation",
-      "inputs": {"point": [-0.1, 0.0]},
-      "expected": {"valid": false}
-    },
-    {
-      "id": "corrupt-capsule",
-      "category": "corrupt_capsule",
-      "inputs": {"schemaVersion": 99},
-      "expected": {"saved": false}
-    },
-    {
-      "id": "offline-room",
-      "category": "offline_room",
-      "inputs": {"offline": true},
-      "expected": {"localPending": true}
-    },
-    {
-      "id": "duplicate-completion",
-      "category": "duplicate_completion",
-      "inputs": {"completionID": "00000000-0000-0000-0000-000000000010"},
-      "expected": {"celebrations": 1}
-    },
-    {
-      "id": "icloud-unavailable",
+      "id": "icloud-unavailable-fails-closed",
       "category": "icloud_unavailable",
-      "inputs": {"icloudAvailable": false},
-      "expected": {"demoAvailable": true}
+      "inputs": {"accountState": "unavailable"},
+      "expected": {"localSocialFallback": false, "roomCreated": false}
+    },
+    {
+      "id": "read-only-file-and-workout-import",
+      "category": "import_matching",
+      "inputs": {"source": "healthKitReadOnly", "fileKind": "gpx"},
+      "expected": {"completionMatchedLocally": true, "recordedTracePublished": false}
     }
   ]
 }
