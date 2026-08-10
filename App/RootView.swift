@@ -1,3 +1,5 @@
+import Combine
+import CloudKit
 import SwiftUI
 import AppCore
 import DesignSystem
@@ -23,6 +25,7 @@ struct RootView: View {
     @State private var selectedProject: RouteProject?
     @State private var showPaywall = false
     @State private var paywallContext: PaywallContext = .quotaBoundary
+    @State private var entitlementRefreshRevision = 0
 
     private let services: AppServices
 
@@ -42,8 +45,9 @@ struct RootView: View {
                     coordinator.select(.create)
                 })
             case .ready:
-                RootTabs(
-                    coordinator: coordinator,
+                AdaptiveMainTabHost(
+                    navigation: coordinator.tabs,
+                    badges: coordinator.tabBadges,
                     create: createView,
                     rooms: roomsView,
                     results: ResultsHomeView(model: services.results),
@@ -70,8 +74,21 @@ struct RootView: View {
                 MissingRunProjectView(dismiss: coordinator.dismissRun)
             }
         }
-        .fullScreenCover(isPresented: $showPaywall) {
+        .fullScreenCover(isPresented: $showPaywall, onDismiss: {
+            coordinator.dismissModal()
+            entitlementRefreshRevision &+= 1
+        }) {
             PaywallView(context: paywallContext, provider: services.purchaseProvider, onDismiss: { showPaywall = false })
+        }
+        .onOpenURL { url in
+            guard let deepLink = TabDeepLinkParser.parse(url) else { return }
+            coordinator.open(deepLink)
+        }
+        .task {
+            await acceptPendingCloudShares()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .shapeRoomAcceptedShare)) { _ in
+            Task { await acceptPendingCloudShares() }
         }
     }
 
@@ -79,6 +96,9 @@ struct RootView: View {
         CreateHomeView(
             projects: services.routeProjects,
             quota: services.quotaLedger,
+            purchaseProvider: services.purchaseProvider,
+            initialPurchaseState: services.initialPurchaseState,
+            entitlementRefreshRevision: entitlementRefreshRevision,
             onRequestPro: { openPaywall(.explicitProAction(.multipleCandidates)) },
             onProjectReady: { project in
                 selectedProject = project
@@ -96,8 +116,23 @@ struct RootView: View {
             profileService: services.profileService,
             onRequestPro: { openPaywall(.explicitProAction(.afterpace)) },
             onResetLocalData: { Task { await resetLocalData() } },
-            onReplayOnboarding: { Task { await resetLocalData() } }
+            onReplayOnboarding: { Task { await resetLocalData() } },
+            debugEntitlementControls: profileDebugEntitlementControls
         )
+    }
+
+    private var profileDebugEntitlementControls: ProfileDebugEntitlementControls? {
+#if DEBUG
+        ProfileDebugEntitlementControls(
+            isEnabled: { await services.isDebugProModeEnabled() },
+            setEnabled: { enabled in
+                await services.setDebugProModeEnabled(enabled)
+                entitlementRefreshRevision &+= 1
+            }
+        )
+#else
+        nil
+#endif
     }
 
     private func loadLaunchState() async {
@@ -121,7 +156,11 @@ struct RootView: View {
                 projectID: outcome.routeProjectID,
                 distanceMeters: outcome.distanceMeters,
                 durationSeconds: outcome.durationSeconds,
-                isManual: outcome.isManual
+                isManual: outcome.isManual,
+                normalizedArtwork: selectedProject?.id == outcome.routeProjectID
+                    ? selectedProject?.shapeSpec.normalizedPath
+                    : nil,
+                completionBand: outcome.completionBand
             ) {
                 coordinator.showLocalResult(entry.id)
             }
@@ -132,63 +171,16 @@ struct RootView: View {
         await services.resetLocalData()
         selectedProject = nil
         coordinator.dismissRun()
+        MainTab.allCases.forEach { coordinator.tabs.popToRoot($0) }
         coordinator.select(.create)
         launchState = .onboarding
     }
-}
 
-private struct RootTabs<Create: View, Rooms: View, Results: View, Me: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let coordinator: AppCoordinator
-    let create: Create
-    let rooms: Rooms
-    let results: Results
-    let me: Me
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            SRTokens.color(.backgroundCanvas, scheme: colorScheme).ignoresSafeArea()
-            RootTabContent(tab: coordinator.navigation.selectedTab, create: create, rooms: rooms, results: results, me: me)
-                .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 88) }
-            SRTabDock(selected: rootDestination(for: coordinator.navigation.selectedTab), onSelect: select)
-                .padding(.bottom, SRTokens.spacing(.one))
-        }
-    }
-
-    private func select(_ destination: SRRootDestination) {
-        switch destination {
-        case .create: coordinator.select(.create)
-        case .rooms: coordinator.select(.rooms)
-        case .results: coordinator.select(.results)
-        case .me: coordinator.select(.me)
-        }
-    }
-
-    private func rootDestination(for tab: AppTab) -> SRRootDestination {
-        switch tab {
-        case .create: .create
-        case .rooms: .rooms
-        case .results: .results
-        case .me: .me
-        }
-    }
-}
-
-private struct RootTabContent<Create: View, Rooms: View, Results: View, Me: View>: View {
-    let tab: AppTab
-    let create: Create
-    let rooms: Rooms
-    let results: Results
-    let me: Me
-
-    var body: some View {
-        ZStack {
-            switch tab {
-            case .create: create
-            case .rooms: rooms
-            case .results: results
-            case .me: me
-            }
+    private func acceptPendingCloudShares() async {
+        for metadata in AcceptedCloudShareInbox.shared.drain() {
+            guard await services.acceptCloudShare(metadata) else { continue }
+            coordinator.tabBadges.rooms += 1
+            coordinator.open(.tab(.rooms))
         }
     }
 }

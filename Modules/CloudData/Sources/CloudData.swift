@@ -152,12 +152,26 @@ public struct AcceptedShareZoneReference: Codable, Equatable, Hashable, Sendable
     }
 }
 
+/// A room/zone pair rediscovered from the user's private and accepted CloudKit databases after
+/// process launch. The app persists no raw participant or share identifiers.
+public struct DiscoveredRoomZone: Equatable, Hashable, Sendable {
+    public let roomID: RoomID
+    public let zone: AcceptedShareZoneReference
+
+    public init(roomID: RoomID, zone: AcceptedShareZoneReference) {
+        self.roomID = roomID
+        self.zone = zone
+    }
+}
+
 public struct CreatedRoomShare: Equatable, Hashable, Sendable {
     public let share: CloudShareReference
     public let hostZone: AcceptedShareZoneReference
-    public init(share: CloudShareReference, hostZone: AcceptedShareZoneReference) {
+    public let invitationURL: URL?
+    public init(share: CloudShareReference, hostZone: AcceptedShareZoneReference, invitationURL: URL? = nil) {
         self.share = share
         self.hostZone = hostZone
+        self.invitationURL = invitationURL
     }
 }
 
@@ -635,6 +649,8 @@ public struct CloudRecordMapper: Sendable {
 
 public protocol CloudKitTransport: Sendable {
     func accountState() async -> CloudAccountState
+    func discoverRoomZones() async throws -> [DiscoveredRoomZone]
+    func fetchedChallengeVersion(in acceptedZone: AcceptedShareZoneReference, challengeID: ChallengeID) async -> CloudRecordVersion?
     func createRoomAndShare(_ root: SRRoomRecord, hostMembers: [SRRoomMemberRecord]) async throws -> CreatedRoomShare
     func saveShared(_ records: [CloudTypedRecord], in acceptedZone: AcceptedShareZoneReference, expected: CloudRecordVersion?) async throws -> CloudRecordVersion
     func fetchShared(in acceptedZone: AcceptedShareZoneReference) async throws -> [CloudRecordDescriptor]
@@ -642,6 +658,15 @@ public protocol CloudKitTransport: Sendable {
     func readPublic(_ type: CloudRecordType) async throws -> [CloudPublicRecord]
     func publicReportIntakePermitted() async -> Bool
     func writePublicReport(_ report: SRReportIntakeRecord) async throws -> CloudRecordVersion
+}
+
+public extension CloudKitTransport {
+    func discoverRoomZones() async throws -> [DiscoveredRoomZone] { [] }
+    func fetchedChallengeVersion(in acceptedZone: AcceptedShareZoneReference, challengeID: ChallengeID) async -> CloudRecordVersion? {
+        _ = acceptedZone
+        _ = challengeID
+        return nil
+    }
 }
 
 /// Explicit unavailable implementation for environments where live CloudKit
@@ -664,9 +689,11 @@ public actor UnavailableCloudKitTransport: CloudKitTransport {
 public struct AppleCloudKitSavedRecord: Equatable, Sendable {
     public let identifier: String
     public let changeTag: String
-    public init(identifier: String, changeTag: String) {
+    public let shareURL: URL?
+    public init(identifier: String, changeTag: String, shareURL: URL? = nil) {
         self.identifier = identifier
         self.changeTag = changeTag
+        self.shareURL = shareURL
     }
 }
 
@@ -674,10 +701,18 @@ public struct AppleCloudKitSavedRecord: Equatable, Sendable {
 /// mapping; this seam receives only already-mapped CK records and zones.
 public protocol AppleCloudKitOperationGateway: Sendable {
     func accountStatus(in container: CKContainer) async throws -> CKAccountStatus
+    func allRecordZones(in database: CKDatabase) async throws -> [CKRecordZone]
     func save(zone: CKRecordZone, in database: CKDatabase) async throws
     func atomicallySave(_ records: [CKRecord], expectedChangeTags: [String: String], in database: CKDatabase) async throws -> [AppleCloudKitSavedRecord]
     func save(_ records: [CKRecord], in database: CKDatabase) async throws
     func fetch(recordTypes: [String], in zone: CKRecordZone.ID?, database: CKDatabase) async throws -> [CKRecord]
+}
+
+public extension AppleCloudKitOperationGateway {
+    func allRecordZones(in database: CKDatabase) async throws -> [CKRecordZone] {
+        _ = database
+        return []
+    }
 }
 
 /// Callback bridge used only by the concrete Apple transport. Every bridge has
@@ -692,6 +727,10 @@ public struct SystemAppleCloudKitOperationGateway: AppleCloudKitOperationGateway
                 else { continuation.resume(returning: status) }
             }
         }
+    }
+
+    public func allRecordZones(in database: CKDatabase) async throws -> [CKRecordZone] {
+        try await database.allRecordZones()
     }
 
     public func save(zone: CKRecordZone, in database: CKDatabase) async throws {
@@ -712,7 +751,11 @@ public struct SystemAppleCloudKitOperationGateway: AppleCloudKitOperationGateway
         let saved = try await save(saveRecords, in: database, atomically: true)
         return try saved.map { record in
             guard let changeTag = record.recordChangeTag, !changeTag.isEmpty else { throw CloudDataError.retryable }
-            return AppleCloudKitSavedRecord(identifier: appleCloudKitRecordIdentifier(record.recordID), changeTag: changeTag)
+            return AppleCloudKitSavedRecord(
+                identifier: appleCloudKitRecordIdentifier(record.recordID),
+                changeTag: changeTag,
+                shareURL: (record as? CKShare)?.url
+            )
         }
     }
 
@@ -852,6 +895,11 @@ public actor AppleCloudKitAcceptedZoneRegistry {
 /// and performs no account, zone, fetch, or save operation until an explicit
 /// protocol method is invoked.
 public actor AppleCloudKitTransport: CloudKitTransport {
+    private struct FetchedChallengeKey: Hashable {
+        let zone: AcceptedShareZoneReference
+        let challengeID: ChallengeID
+    }
+
     private struct AuthoritativeRecordState: Sendable {
         let identifier: String
         let changeTag: String
@@ -868,18 +916,20 @@ public actor AppleCloudKitTransport: CloudKitTransport {
     private var versionStates: [CloudRecordVersion: [AuthoritativeRecordState]] = [:]
     private var versionOrder: [CloudRecordVersion] = []
     private var nextVersionHandle = 0
+    private var fetchedChallengeVersions: [FetchedChallengeKey: CloudRecordVersion] = [:]
 
     /// Production composition entry point. It accepts only CloudData-owned
     /// value configuration so application targets do not need to import
     /// CloudKit or construct a CKContainer. Construction is inert: it creates
     /// the container, default operation gateway, and empty accepted-zone
     /// registry, but performs no account, network, zone, fetch, or save work.
-    public init(configuration: CloudDataConfiguration) {
+    public init(configuration: CloudDataConfiguration, reportPermission: Bool = false) {
         self.init(
             configuration: configuration,
             container: CKContainer(identifier: configuration.containerLabel),
             acceptedZones: AppleCloudKitAcceptedZoneRegistry(),
-            gateway: SystemAppleCloudKitOperationGateway()
+            gateway: SystemAppleCloudKitOperationGateway(),
+            reportPermission: reportPermission
         )
     }
 
@@ -904,6 +954,92 @@ public actor AppleCloudKitTransport: CloudKitTransport {
 
     public func registerAcceptedZone(_ zoneID: CKRecordZone.ID, for reference: AcceptedShareZoneReference) async {
         await acceptedZones.register(zoneID, for: reference)
+    }
+
+    public func fetchedChallengeVersion(in acceptedZone: AcceptedShareZoneReference, challengeID: ChallengeID) -> CloudRecordVersion? {
+        fetchedChallengeVersions[FetchedChallengeKey(zone: acceptedZone, challengeID: challengeID)]
+    }
+
+    /// Rebuilds the opaque room-to-zone registry from CloudKit itself. This is required because an
+    /// accepted CKShare remains in the shared database after the app process and its in-memory
+    /// repositories have been recreated.
+    public func discoverRoomZones() async throws -> [DiscoveredRoomZone] {
+        try await requireReady()
+        var discoveries: [DiscoveredRoomZone] = []
+
+        let privateZones = try await gateway.allRecordZones(in: privateDatabase)
+        if privateZones.contains(where: { $0.zoneID == privateZoneID }) {
+            let records = try await gateway.fetch(
+                recordTypes: [CloudRecordType.room.rawValue],
+                in: privateZoneID,
+                database: privateDatabase
+            )
+            for roomID in try roomIDs(in: records, zoneID: privateZoneID) {
+                let reference = try AcceptedShareZoneReference(
+                    opaqueHandle: "host-zone-\(roomID.rawValue.uuidString.lowercased())"
+                )
+                await acceptedZones.registerPrivateOwnerZone(privateZoneID, for: reference)
+                discoveries.append(DiscoveredRoomZone(roomID: roomID, zone: reference))
+            }
+        }
+
+        for zone in try await gateway.allRecordZones(in: sharedDatabase) {
+            let records = try await gateway.fetch(
+                recordTypes: [CloudRecordType.room.rawValue],
+                in: zone.zoneID,
+                database: sharedDatabase
+            )
+            for roomID in try roomIDs(in: records, zoneID: zone.zoneID) {
+                let reference = try AcceptedShareZoneReference(
+                    opaqueHandle: "accepted-zone-\(roomID.rawValue.uuidString.lowercased())"
+                )
+                await acceptedZones.register(zone.zoneID, for: reference)
+                discoveries.append(DiscoveredRoomZone(roomID: roomID, zone: reference))
+            }
+        }
+
+        return discoveries.reduce(into: []) { values, discovered in
+            if !values.contains(discovered) { values.append(discovered) }
+        }
+    }
+
+    public func acceptRoomShare(_ metadata: CKShare.Metadata) async throws -> (RoomID, AcceptedShareZoneReference) {
+        guard let rootRecordID = metadata.hierarchicalRootRecordID else {
+            throw CloudDataError.invalidReference
+        }
+        let recordName = rootRecordID.recordName
+        guard recordName.hasPrefix("room-"),
+              let uuid = UUID(uuidString: String(recordName.dropFirst("room-".count))) else {
+            throw CloudDataError.invalidReference
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let operation = CKAcceptSharesOperation(shareMetadatas: [metadata])
+            operation.acceptSharesResultBlock = { result in
+                switch result {
+                case .success: continuation.resume()
+                case .failure(let error): continuation.resume(throwing: error)
+                }
+            }
+            container.add(operation)
+        }
+        let roomID = RoomID(rawValue: uuid)
+        let reference = try AcceptedShareZoneReference(
+            opaqueHandle: "accepted-zone-\(uuid.uuidString.lowercased())"
+        )
+        await acceptedZones.register(rootRecordID.zoneID, for: reference)
+        return (roomID, reference)
+    }
+
+    private func roomIDs(in records: [CKRecord], zoneID: CKRecordZone.ID) throws -> [RoomID] {
+        try records.compactMap { record in
+            let descriptor = try AppleCloudKitRecordCodec.descriptor(
+                from: record,
+                expectedScope: .sharedAcceptedZone,
+                expectedZone: zoneID
+            )
+            guard case .room(let room) = descriptor.record else { return nil }
+            return room.roomID
+        }
     }
 
     public func accountState() async -> CloudAccountState {
@@ -938,12 +1074,18 @@ public actor AppleCloudKitTransport: CloudKitTransport {
             try await gateway.save(zone: CKRecordZone(zoneID: privateZoneID), in: privateDatabase)
             let room = try AppleCloudKitRecordCodec.record(for: .room(root), zoneID: privateZoneID)
             let share = CKShare(rootRecord: room)
+            share[CKShare.SystemFieldKey.title] = root.title as CKRecordValue
+            share.publicPermission = .readWrite
             let members = try hostMembers.map { try AppleCloudKitRecordCodec.record(for: .roomMember($0), zoneID: privateZoneID) }
-            _ = try await gateway.atomicallySave([room, share] + members, expectedChangeTags: [:], in: privateDatabase)
+            let saved = try await gateway.atomicallySave([room, share] + members, expectedChangeTags: [:], in: privateDatabase)
             let key = root.roomID.rawValue.uuidString.lowercased()
             let hostZone = try AcceptedShareZoneReference(opaqueHandle: "host-zone-\(key)")
             await acceptedZones.registerPrivateOwnerZone(privateZoneID, for: hostZone)
-            return CreatedRoomShare(share: try CloudShareReference(opaqueHandle: "share-\(key)"), hostZone: hostZone)
+            return CreatedRoomShare(
+                share: try CloudShareReference(opaqueHandle: "share-\(key)"),
+                hostZone: hostZone,
+                invitationURL: saved.compactMap(\.shareURL).first
+            )
         } catch let error as CloudDataError {
             throw error
         } catch {
@@ -975,7 +1117,19 @@ public actor AppleCloudKitTransport: CloudKitTransport {
         do {
             let source = accepted.usesPrivateDatabase ? privateDatabase : sharedDatabase
             let records = try await gateway.fetch(recordTypes: AppleCloudKitRecordCodec.sharedRecordTypes, in: accepted.zoneID, database: source)
-            return try records.map { try AppleCloudKitRecordCodec.descriptor(from: $0, expectedScope: .sharedAcceptedZone, expectedZone: accepted.zoneID) }
+            let descriptors = try records.map {
+                try AppleCloudKitRecordCodec.descriptor(
+                    from: $0,
+                    expectedScope: .sharedAcceptedZone,
+                    expectedZone: accepted.zoneID
+                )
+            }
+            try cacheFetchedChallengeVersions(
+                records: records,
+                descriptors: descriptors,
+                acceptedZone: acceptedZone
+            )
+            return descriptors
         } catch let error as CloudDataError {
             throw error
         } catch {
@@ -1055,6 +1209,42 @@ public actor AppleCloudKitTransport: CloudKitTransport {
             _ = changeTag
         }
         return tags
+    }
+
+    private func cacheFetchedChallengeVersions(
+        records: [CKRecord],
+        descriptors: [CloudRecordDescriptor],
+        acceptedZone: AcceptedShareZoneReference
+    ) throws {
+        var grouped: [ChallengeID: [CKRecord]] = [:]
+        for (record, descriptor) in zip(records, descriptors) {
+            let challengeID: ChallengeID? = switch descriptor.record {
+            case .challenge(let value): value.challengeID
+            case .shapeStroke(let value): value.challengeID
+            case .shapePoint(let value): value.challengeID
+            case .routeShareMetadata(let value): value.challengeID
+            default: nil
+            }
+            if let challengeID { grouped[challengeID, default: []].append(record) }
+        }
+        for (challengeID, challengeRecords) in grouped {
+            let saved = try challengeRecords.map { record -> AppleCloudKitSavedRecord in
+                guard let changeTag = record.recordChangeTag, !changeTag.isEmpty else {
+                    throw CloudDataError.retryable
+                }
+                return AppleCloudKitSavedRecord(
+                    identifier: recordIdentifier(record.recordID),
+                    changeTag: changeTag
+                )
+            }
+            let version = try bindAuthoritativeVersion(
+                to: saved,
+                expectedRecordIDs: challengeRecords.map(\.recordID)
+            )
+            fetchedChallengeVersions[
+                FetchedChallengeKey(zone: acceptedZone, challengeID: challengeID)
+            ] = version
+        }
     }
 
     private func bindAuthoritativeVersion(to saved: [AppleCloudKitSavedRecord], expectedRecordIDs: [CKRecord.ID]) throws -> CloudRecordVersion {
@@ -1247,13 +1437,25 @@ public actor MockCloudKitTransport: CloudKitTransport {
     private var sharedSaves: [(AcceptedShareZoneReference, [CloudTypedRecord])]
     private var privateBlocks: [SRBlockEntryRecord]
     private var reportPermission: Bool
+    private let invitationURL: URL?
+    private var discoveredRooms: [DiscoveredRoomZone]
+    private var restoredChallengeVersions: [ChallengeID: CloudRecordVersion]
     private var nextError: CloudDataError?
 
-    public init(state: CloudAccountState = .ready, descriptors: [CloudRecordDescriptor] = [], reportPermission: Bool = false) {
-        self.state = state; self.descriptors = descriptors; self.sharedSaves = []; self.privateBlocks = []; self.reportPermission = reportPermission; self.nextError = nil
+    public init(state: CloudAccountState = .ready, descriptors: [CloudRecordDescriptor] = [], reportPermission: Bool = false, invitationURL: URL? = nil, discoveredRooms: [DiscoveredRoomZone] = [], restoredChallengeVersions: [ChallengeID: CloudRecordVersion] = [:]) {
+        self.state = state; self.descriptors = descriptors; self.sharedSaves = []; self.privateBlocks = []; self.reportPermission = reportPermission; self.invitationURL = invitationURL; self.discoveredRooms = discoveredRooms; self.restoredChallengeVersions = restoredChallengeVersions; self.nextError = nil
     }
 
     public func accountState() -> CloudAccountState { state }
+    public func discoverRoomZones() throws -> [DiscoveredRoomZone] {
+        try takeNextError()
+        guard state == .ready else { throw CloudDataError.accountUnavailable(state.accessState) }
+        return discoveredRooms
+    }
+    public func fetchedChallengeVersion(in acceptedZone: AcceptedShareZoneReference, challengeID: ChallengeID) -> CloudRecordVersion? {
+        _ = acceptedZone
+        return restoredChallengeVersions[challengeID]
+    }
     public func setAccountState(_ value: CloudAccountState) { state = value }
     public func failNext(_ error: CloudDataError?) { nextError = error }
     public func createRoomAndShare(_ root: SRRoomRecord, hostMembers: [SRRoomMemberRecord]) throws -> CreatedRoomShare {
@@ -1263,7 +1465,7 @@ public actor MockCloudKitTransport: CloudKitTransport {
         descriptors.append(CloudRecordMapper().descriptor(for: rootRecord))
         descriptors += hostMembers.map { CloudRecordMapper().descriptor(for: .roomMember($0)) }
         let key = root.roomID.rawValue.uuidString.lowercased()
-        return CreatedRoomShare(share: try CloudShareReference(opaqueHandle: "share-\(key)"), hostZone: try AcceptedShareZoneReference(opaqueHandle: "zone-\(key)"))
+        return CreatedRoomShare(share: try CloudShareReference(opaqueHandle: "share-\(key)"), hostZone: try AcceptedShareZoneReference(opaqueHandle: "zone-\(key)"), invitationURL: invitationURL)
     }
     public func saveShared(_ records: [CloudTypedRecord], in acceptedZone: AcceptedShareZoneReference, expected: CloudRecordVersion?) throws -> CloudRecordVersion {
         try takeNextError()
@@ -1347,6 +1549,67 @@ public actor AcceptedShareZoneStore {
     }
     public func zone(roomID: RoomID, account: CloudAccountScope) -> AcceptedShareZoneReference? { entries.first { $0.account == account && $0.roomID == roomID }?.zone }
     public func clear(account: CloudAccountScope) { entries.removeAll { $0.account == account } }
+}
+
+/// Keeps the host's CKShare URL across app relaunches. A production composition supplies an
+/// app-support URL; tests use the default memory-only form. The file contains no route geometry,
+/// participant list, or raw CloudKit zone identifier.
+public actor CloudInvitationURLStore {
+    private struct Entry: Codable, Equatable, Sendable {
+        let account: CloudAccountScope
+        let roomID: RoomID
+        let url: URL
+    }
+
+    private let storageURL: URL?
+    private var entries: [Entry] = []
+    private var didLoad = false
+
+    public init(storageURL: URL? = nil) {
+        self.storageURL = storageURL
+    }
+
+    public func save(_ url: URL?, roomID: RoomID, account: CloudAccountScope) {
+        loadIfNeeded()
+        entries.removeAll { $0.account == account && $0.roomID == roomID }
+        if let url { entries.append(Entry(account: account, roomID: roomID, url: url)) }
+        persist()
+    }
+
+    public func url(roomID: RoomID, account: CloudAccountScope) -> URL? {
+        loadIfNeeded()
+        return entries.first { $0.account == account && $0.roomID == roomID }?.url
+    }
+
+    public func clear(account: CloudAccountScope) {
+        loadIfNeeded()
+        entries.removeAll { $0.account == account }
+        persist()
+    }
+
+    private func loadIfNeeded() {
+        guard !didLoad else { return }
+        didLoad = true
+        guard let storageURL,
+              let data = try? Data(contentsOf: storageURL),
+              let decoded = try? JSONDecoder().decode([Entry].self, from: data) else { return }
+        entries = decoded
+    }
+
+    private func persist() {
+        guard let storageURL else { return }
+        do {
+            try FileManager.default.createDirectory(
+                at: storageURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let data = try JSONEncoder().encode(entries)
+            try data.write(to: storageURL, options: [.atomic, .completeFileProtection])
+        } catch {
+            // The successfully created CloudKit share remains authoritative. Keep the URL in this
+            // process and allow a later successful write to repair local persistence.
+        }
+    }
 }
 
 /// Names the complete scope of one shared challenge record set. The associated
@@ -1607,11 +1870,13 @@ public actor CloudKitRoomRepository: RoomRepository {
     private let transport: any CloudKitTransport
     private let mapper: CloudRecordMapper
     private let zones: AcceptedShareZoneStore
+    private let invitationURLs: CloudInvitationURLStore
     private let outbound: CloudOutboundQueue
     private let challengeVersions: any CloudChallengeVersionStoring
     private let account: CloudAccountScope
     private var pendingChallengeSaves: [RoomID: PendingChallengeSaveCommit]
     private var activeMutationRooms: Set<RoomID>
+    private var didRestoreCloudRooms: Bool
 
     private struct PendingChallengeSaveCommit: Sendable {
         let challenge: RoomChallenge
@@ -1621,11 +1886,14 @@ public actor CloudKitRoomRepository: RoomRepository {
         let key: CloudChallengeVersionKey
     }
 
-    public init(local: any RoomRepository, transport: any CloudKitTransport, account: CloudAccountScope, zones: AcceptedShareZoneStore = AcceptedShareZoneStore(), outbound: CloudOutboundQueue = CloudOutboundQueue(), challengeVersions: any CloudChallengeVersionStoring = CloudChallengeVersionStore(), mapper: CloudRecordMapper = CloudRecordMapper(), mutationLeases: (any RoomMutationLeasing)? = nil) {
-        self.local = local; self.mutationLeases = mutationLeases ?? (local as? any RoomMutationLeasing); self.transport = transport; self.account = account; self.zones = zones; self.outbound = outbound; self.challengeVersions = challengeVersions; self.mapper = mapper; self.pendingChallengeSaves = [:]; self.activeMutationRooms = []
+    public init(local: any RoomRepository, transport: any CloudKitTransport, account: CloudAccountScope, zones: AcceptedShareZoneStore = AcceptedShareZoneStore(), invitationURLs: CloudInvitationURLStore = CloudInvitationURLStore(), outbound: CloudOutboundQueue = CloudOutboundQueue(), challengeVersions: any CloudChallengeVersionStoring = CloudChallengeVersionStore(), mapper: CloudRecordMapper = CloudRecordMapper(), mutationLeases: (any RoomMutationLeasing)? = nil) {
+        self.local = local; self.mutationLeases = mutationLeases ?? (local as? any RoomMutationLeasing); self.transport = transport; self.account = account; self.zones = zones; self.invitationURLs = invitationURLs; self.outbound = outbound; self.challengeVersions = challengeVersions; self.mapper = mapper; self.pendingChallengeSaves = [:]; self.activeMutationRooms = []; self.didRestoreCloudRooms = false
     }
 
-    public func rooms() async throws -> [PrivateRoom] { try await local.rooms() }
+    public func rooms() async throws -> [PrivateRoom] {
+        try await restoreCloudRoomsIfNeeded()
+        return try await local.rooms()
+    }
 
     public func validateCreate(_ room: PrivateRoom, quota: RoomQuota) async throws {
         try await local.validateCreate(room, quota: quota)
@@ -1647,6 +1915,7 @@ public actor CloudKitRoomRepository: RoomRepository {
             let hostMembers = mapped.compactMap { if case .roomMember(let value) = $0 { value } else { nil } }
             let share = try await transport.createRoomAndShare(root, hostMembers: hostMembers)
             await zones.save(share.hostZone, roomID: room.id, account: account)
+            await invitationURLs.save(share.invitationURL, roomID: room.id, account: account)
             let created = try await mutations.create(room, quota: quota, lease: lease)
             await releaseRoomMutation(lease, using: mutations)
             return created
@@ -1654,6 +1923,15 @@ public actor CloudKitRoomRepository: RoomRepository {
             await releaseRoomMutation(lease, using: mutations)
             throw error
         }
+    }
+
+    public func invitationURL(for roomID: RoomID) async -> URL? {
+        await invitationURLs.url(roomID: roomID, account: account)
+    }
+
+    public func registerAcceptedShare(roomID: RoomID, zone: AcceptedShareZoneReference) async throws {
+        await zones.save(zone, roomID: roomID, account: account)
+        try await refresh(roomID: roomID)
     }
 
     public func previewInvite(_ invitation: RoomInvitation) async throws -> RoomInvitation {
@@ -1959,9 +2237,11 @@ public actor CloudKitRoomRepository: RoomRepository {
         guard activeMutationRooms.isEmpty else { return }
         await local.clearRoomSensitiveData()
         await zones.clear(account: account)
+        await invitationURLs.clear(account: account)
         await outbound.clear(account: account)
         await challengeVersions.clear(account: account)
         pendingChallengeSaves.removeAll()
+        didRestoreCloudRooms = false
     }
 
     public func transactionRecovery(roomID: RoomID) -> CloudRoomTransactionRecovery? {
@@ -1996,6 +2276,16 @@ public actor CloudKitRoomRepository: RoomRepository {
         let state = await transport.accountState().accessState
         guard state == .ready else { throw CloudDataError.accountUnavailable(state) }
         _ = operation
+    }
+
+    private func restoreCloudRoomsIfNeeded() async throws {
+        guard !didRestoreCloudRooms else { return }
+        let discovered = try await transport.discoverRoomZones()
+        for item in discovered {
+            await zones.save(item.zone, roomID: item.roomID, account: account)
+            try await refresh(roomID: item.roomID)
+        }
+        didRestoreCloudRooms = true
     }
 
     private func isUnavailable(_ error: CloudDataError) -> Bool {
@@ -2064,7 +2354,7 @@ public actor CloudKitRoomRepository: RoomRepository {
         }
         let strokeRecords = records.compactMap { if case .shapeStroke(let value) = $0 { value } else { nil } }
         let pointRecords = records.compactMap { if case .shapePoint(let value) = $0 { value } else { nil } }
-        let challenges = try records.compactMap { record -> RoomChallenge? in
+        let fetchedChallenges = try records.compactMap { record -> RoomChallenge? in
             guard case .challenge(let value) = record else { return nil }
             let strokes = try strokeRecords.filter { $0.challengeID == value.challengeID }.sorted { $0.ordinal < $1.ordinal }.map { stroke in
                 let points = try pointRecords.filter { $0.challengeID == value.challengeID && $0.strokeOrdinal == stroke.ordinal }.sorted { $0.ordinal < $1.ordinal }.map { try NormalizedPoint(x: $0.x, y: $0.y) }
@@ -2073,17 +2363,33 @@ public actor CloudKitRoomRepository: RoomRepository {
             let shape = try ShapeSpec(id: value.shapeID, template: nil, origin: .sketch, normalizedPath: NormalizedPath(strokes: strokes))
             return try RoomChallenge(id: value.challengeID, roomID: value.roomID, shapeSpec: shape, state: value.state, revealMode: value.revealMode, guestRoutePass: value.guestRoutePass, repeatCadence: value.repeatCadence, scheduleBand: value.scheduleBand, revision: value.revision)
         }
+        // A room has one current challenge. Archived CloudKit graphs may remain for history, so a
+        // refresh must never let fetch ordering replace a newer active graph with an old archive.
+        let currentPool = fetchedChallenges.filter { $0.state != .archived }
+        let selectedChallenge = (currentPool.isEmpty ? fetchedChallenges : currentPool).max { lhs, rhs in
+            if lhs.revision != rhs.revision { return lhs.revision.value < rhs.revision.value }
+            return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+        }
+        let challenges = selectedChallenge.map { [$0] } ?? []
         let resultStrokes = records.compactMap { if case .resultStroke(let value) = $0 { value } else { nil } }
         let resultPoints = records.compactMap { if case .resultPoint(let value) = $0 { value } else { nil } }
+        let selectedChallengeID = selectedChallenge?.id
         let results = try records.compactMap { record -> RoomPublishedResultView? in
             guard case .publishedResult(let value) = record else { return nil }
+            guard selectedChallengeID == nil || value.challengeID == selectedChallengeID else { return nil }
             let strokes = try resultStrokes.filter { $0.opaqueResultID == value.opaqueResultID }.sorted { $0.ordinal < $1.ordinal }.map { stroke in
                 let points = try resultPoints.filter { $0.opaqueResultID == value.opaqueResultID && $0.strokeOrdinal == stroke.ordinal }.sorted { $0.ordinal < $1.ordinal }.map { try NormalizedPoint(x: $0.x, y: $0.y) }
                 return try NormalizedStroke(points: points)
             }
             return try RoomPublishedResultView(opaqueResultID: value.opaqueResultID, roomID: value.roomID, challengeID: value.challengeID, memberID: value.memberID, normalizedArtwork: NormalizedPath(strokes: strokes), completionBand: value.completionBand, visibility: value.visibility, message: value.message, revision: value.revision)
         }
-        let reactions = records.compactMap { if case .reaction(let value) = $0 { value.reaction } else { nil } }
+        let reactions = records.compactMap {
+            if case .reaction(let value) = $0,
+               selectedChallengeID == nil || value.reaction.challengeID == selectedChallengeID {
+                return value.reaction
+            }
+            return nil
+        }
         guard rooms.allSatisfy({ $0.id == expectedRoomID }),
               challenges.allSatisfy({ $0.roomID == expectedRoomID }),
               results.allSatisfy({ $0.roomID == expectedRoomID }),
@@ -2097,5 +2403,16 @@ public actor CloudKitRoomRepository: RoomRepository {
         try await mutations.mergeRemoteChallenges(challenges, lease: lease)
         try await mutations.mergeRemoteResults(results, lease: lease)
         try await mutations.mergeRemoteReactions(reactions, lease: lease)
+        for challenge in challenges {
+            if let version = await transport.fetchedChallengeVersion(
+                in: zone,
+                challengeID: challenge.id
+            ) {
+                await challengeVersions.save(
+                    version,
+                    for: challengeVersionKey(for: challenge, zone: zone)
+                )
+            }
+        }
     }
 }

@@ -4,15 +4,6 @@ import Domain
 
 public enum AppCoreBoundary { public static let isBootstrap = false }
 
-/// The four persistent ShapeRoom destinations. A run is intentionally a modal flow,
-/// never a dock destination.
-public enum AppTab: String, CaseIterable, Codable, Hashable, Sendable {
-    case create
-    case rooms
-    case results
-    case me
-}
-
 public enum RunOrigin: String, Codable, Hashable, Sendable {
     case create
     case received
@@ -62,17 +53,30 @@ public struct AppNavigationState: Equatable, Sendable {
 @MainActor
 @Observable
 public final class AppCoordinator {
-    public private(set) var navigation = AppNavigationState()
+    public let tabs: TabNavigationState
+    public let tabBadges: TabBadgeState
     public private(set) var runPresentation: RunPresentation?
     public private(set) var modal: GlobalModal?
+    private var resultDestination: ResultDestination?
 
-    public init() {}
+    public var navigation: AppNavigationState {
+        AppNavigationState(selectedTab: tabs.selectedTab, resultDestination: resultDestination)
+    }
+
+    public init() {
+        tabs = TabNavigationState()
+        tabBadges = TabBadgeState()
+    }
 
     public func select(_ tab: AppTab) {
-        if navigation.selectedTab == tab {
-            navigation.resultDestination = nil
+        if tabs.selectedTab == tab {
+            resultDestination = nil
         }
-        navigation.selectedTab = tab
+        tabs.select(tab)
+    }
+
+    public func open(_ deepLink: TabDeepLink) {
+        tabs.open(deepLink)
     }
 
     public func presentRun(for projectID: RouteProjectID, origin: RunOrigin) {
@@ -82,14 +86,14 @@ public final class AppCoordinator {
     public func dismissRun() { runPresentation = nil }
 
     public func showLocalResult(_ reference: UUID) {
-        navigation.selectedTab = .results
-        navigation.resultDestination = .localResult(reference)
+        resultDestination = .localResult(reference)
+        tabs.select(.results)
         runPresentation = nil
     }
 
     public func showRoomRecap(_ reference: UUID) {
-        navigation.selectedTab = .results
-        navigation.resultDestination = .roomRecap(reference)
+        resultDestination = .roomRecap(reference)
+        tabs.open(.route(.result(reference)))
     }
 
     public func present(_ candidate: GlobalModal) {
@@ -110,10 +114,10 @@ public enum SRStrings {
         "rooms.unavailable": "Rooms need an available iCloud account. Create, Results, and Me still work locally."
     ]
     private static let korean: [String: String] = [
-        "tab.create": "만들기", "tab.rooms": "룸", "tab.results": "결과", "tab.me": "나",
+        "tab.create": "만들기", "tab.rooms": "방", "tab.results": "기록", "tab.me": "나",
         "continue": "계속", "skip": "나중에", "retry": "다시 시도", "cancel": "취소", "done": "완료",
         "privacy.local": "원본 경로 데이터는 이 기기에만 저장됩니다.",
-        "rooms.unavailable": "룸에는 사용 가능한 iCloud 계정이 필요합니다. 만들기, 결과, 나는 로컬에서 계속 사용할 수 있습니다."
+        "rooms.unavailable": "방에는 사용 가능한 iCloud 계정이 필요합니다. 만들기, 기록, 나는 로컬에서 계속 사용할 수 있습니다."
     ]
 
     public static func text(_ key: String, locale: String = Locale.current.language.languageCode?.identifier ?? "en") -> String {

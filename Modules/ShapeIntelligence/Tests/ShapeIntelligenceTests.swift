@@ -43,6 +43,8 @@ final class ShapeIntelligenceTests: XCTestCase {
         XCTAssertEqual(intent.confidence, 1)
         let unknown = try await DeterministicShapeIntentInterpreter().interpretLocally(text: "37.5665, 126.9780")
         XCTAssertNil(unknown.suggestedTemplate)
+        let korean = try await DeterministicShapeIntentInterpreter().interpretLocally(text: "고양이 모양으로 만들어줘")
+        XCTAssertEqual(korean.suggestedTemplate, .cat)
     }
 
     func testOptionalAdaptersFailClosedWhenNoModelIsConfigured() async throws {

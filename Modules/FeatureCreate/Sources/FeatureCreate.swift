@@ -2,12 +2,14 @@ import CoreLocation
 import MapKit
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 import AppCore
 import DesignSystem
 import Domain
 import PurchaseKit
 import RouteCore
 import ShapeIntelligence
+import WorkoutFileImportKit
 
 public enum FeatureCreateBoundary { public static let isBootstrap = false }
 
@@ -17,6 +19,7 @@ public enum CreateInput: String, CaseIterable, Sendable {
     case text
     case image
     case multiline
+    case routeFile
 }
 
 public enum CreateLocationSource: String, CaseIterable, Sendable {
@@ -47,12 +50,16 @@ public final class CreateViewModel {
     public var selectedTemplate: ShapeTemplate = .heart {
         didSet { if oldValue != selectedTemplate { invalidatePreview() } }
     }
-    public var selectedInput: CreateInput = .template
+    public var selectedInput: CreateInput = .template {
+        didSet { if oldValue != selectedInput { invalidatePreview() } }
+    }
     public var locationSource: CreateLocationSource = .mapCenter
     public var selectedMode: RouteGenerationMode = .standard
-    public var textInput = ""
+    public var textInput = "" {
+        didSet { if oldValue != textInput { invalidatePreview() } }
+    }
     public private(set) var distanceSelection: CreateDistanceSelection = .preset
-    public private(set) var distanceMeters = 1_000.0
+    public private(set) var distanceMeters = 5_000.0
     public private(set) var minimumDistanceMeters = 3_000.0
     public private(set) var maximumDistanceMeters = 5_000.0
     public private(set) var mapCenter = try! GeographicPoint(latitude: 37.5665, longitude: 126.9780)
@@ -60,36 +67,79 @@ public final class CreateViewModel {
     public private(set) var searchedAnchor: RouteLocationAnchor?
     public private(set) var droppedPinAnchor: RouteLocationAnchor?
     public private(set) var isLocating = false
+    public private(set) var isSearching = false
+    public private(set) var isSaving = false
     public private(set) var state: CreateState = .draft
     public private(set) var candidates: [RouteCandidate] = []
     public private(set) var selectedCandidate: RouteCandidate?
     public private(set) var persistedProject: RouteProject?
+    public private(set) var preparedShapeSpec: ShapeSpec?
     public private(set) var message: String?
 
     private let projects: any RouteProjectRepository
     private let quota: ProjectQuotaLedger
     private let routePlanner: any MapRoutePlanning
     private let locationAnchorProvider: any RouteLocationAnchoring
+    private let plannedRouteImporter: any PlannedRouteFileImporting
+    private var sketchStrokes: [SketchStrokeInput] = []
+    public private(set) var importedPlannedRoute = false
 
     public init(
         projects: any RouteProjectRepository,
         quota: ProjectQuotaLedger,
         routePlanner: any MapRoutePlanning = MapKitRouteProvider(),
-        locationAnchorProvider: (any RouteLocationAnchoring)? = nil
+        locationAnchorProvider: (any RouteLocationAnchoring)? = nil,
+        plannedRouteImporter: any PlannedRouteFileImporting = LocalPlannedRouteFileImporter()
     ) {
         self.projects = projects
         self.quota = quota
         self.routePlanner = routePlanner
         self.locationAnchorProvider = locationAnchorProvider ?? CurrentLocationAnchorProvider()
+        self.plannedRouteImporter = plannedRouteImporter
     }
 
     public func chooseInput(_ input: CreateInput, proGranted: Bool) -> Bool {
-        guard input == .template || input == .sketch || proGranted else {
+        guard input == .template || input == .sketch || input == .text || proGranted else {
             message = "This input is available with Pro. You can still create a template route for free."
             return false
         }
         selectedInput = input
+        if input == .multiline { selectedMode = .enhanced }
         return true
+    }
+
+    public func updateSketch(_ strokes: [SketchStrokeInput]) {
+        sketchStrokes = strokes
+        invalidatePreview()
+    }
+
+    @discardableResult
+    public func importPlannedRoute(fileName: String, data: Data) -> Bool {
+        let pathExtension = URL(fileURLWithPath: fileName).pathExtension.lowercased()
+        let kind: WorkoutFileKind = switch pathExtension {
+        case "gpx": .gpx
+        case "tcx": .tcx
+        case "fit": .fit
+        default: .unsupported
+        }
+        switch plannedRouteImporter.importRoute(
+            WorkoutFileImportRequest(fileName: fileName, kind: kind, data: data)
+        ) {
+        case .rejected(let failure):
+            message = failure == .parserUnavailable
+                ? "FIT planned-route import is not available yet. Export the course as GPX or TCX and try again."
+                : "That file does not contain a valid GPX or TCX route with at least two coordinates."
+            return false
+        case .accepted(let imported):
+            selectedInput = .routeFile
+            preparedShapeSpec = imported.shapeSpec
+            candidates = [imported.candidate]
+            selectedCandidate = imported.candidate
+            importedPlannedRoute = true
+            state = .selected
+            message = "Imported your planned route locally. Review it on the map, then save it without using generation quota."
+            return true
+        }
     }
 
     public var routeDistancePreference: RouteDistancePreference {
@@ -194,7 +244,9 @@ public final class CreateViewModel {
 
     public func searchForAnchor(_ query: String) async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !isSearching else { return }
+        isSearching = true
+        defer { isSearching = false }
 
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = trimmed
@@ -218,13 +270,16 @@ public final class CreateViewModel {
         }
     }
 
-    public func generateLocalPreview() async {
+    public func generateLocalPreview(proGranted: Bool = false) async {
+        guard state != .generating, !isSaving else { return }
         state = .generating
         message = nil
         do {
-            let template = selectedTemplate
-            let shape = try DefaultShapeTemplateProvider().makeShape(TemplateShapeRequest(template: template))
-            let request = try RouteGenerationRequest(shapeSpec: shape, mode: selectedMode, candidateLimit: 1)
+            let shape = try await resolvedShape(proGranted: proGranted)
+            preparedShapeSpec = shape
+            importedPlannedRoute = false
+            let candidateLimit = selectedMode == .enhanced && proGranted ? 5 : 1
+            let request = try RouteGenerationRequest(shapeSpec: shape, mode: selectedMode, candidateLimit: candidateLimit)
             let context = try RoutePlanningContext(
                 anchor: try await routeAnchor(),
                 distancePreference: routeDistancePreference
@@ -233,7 +288,22 @@ public final class CreateViewModel {
             candidates = values
             selectedCandidate = values.first
             state = values.isEmpty ? .noCandidate : .selected
-            message = "Best nearby road match prepared. Review the shape before following it outdoors."
+            if let first = values.first, !routeDistancePreference.contains(first.estimatedDistanceMeters) {
+                message = "Closest road match: \(CreatePresentation.distanceLabel(first.estimatedDistanceMeters)) (\(CreatePresentation.distanceLabel(routeDistancePreference.preferredDistanceMeters)) selected). Review the full outline before saving."
+            } else {
+                message = "Best nearby road match prepared. Review the shape before following it outdoors."
+            }
+        } catch let issue as ShapeIntelligenceError {
+            candidates = []
+            state = .noCandidate
+            switch (selectedInput, issue) {
+            case (.sketch, _), (.multiline, _):
+                message = "Draw at least one line with two points before generating the route."
+            case (.text, _):
+                message = "Use one A–Z initial or a supported shape name. Draw or import any more complex shape."
+            default:
+                message = "This shape input is not available on this device."
+            }
         } catch let issue as RoutePlanningIssue {
             candidates = []
             state = .noCandidate
@@ -254,21 +324,34 @@ public final class CreateViewModel {
 
     /// The local project write precedes the idempotent quota event. A quota failure never deletes
     /// the persisted project and never retries a consumption with a different identifier.
-    public func persistSelectedProject() async -> RouteProject? {
-        guard let selectedCandidate else { return nil }
+    public func persistSelectedProject(purchaseState: PurchaseState = .free) async -> RouteProject? {
+        guard let selectedCandidate, !isSaving, state != .generating else { return nil }
+        isSaving = true
+        defer { isSaving = false }
         do {
-            let shape = try DefaultShapeTemplateProvider().makeShape(TemplateShapeRequest(template: selectedTemplate))
+            guard let shape = preparedShapeSpec else {
+                state = .persistenceFailure
+                message = "The selected shape is no longer prepared. Generate or import the route again."
+                return nil
+            }
             let project = try RouteProject(shapeSpec: shape, selectedCandidate: selectedCandidate)
             let persisted = try await projects.persist(project)
-            let consumed = await quota.consumeAfterSuccessfulPersistence(
-                selectedMode == .standard ? .standardProject : .precisionProject,
-                state: .free,
-                persistenceID: persisted.quotaConsumptionID.rawValue
-            )
+            let consumed: Bool
+            if importedPlannedRoute {
+                consumed = true
+            } else {
+                consumed = await quota.consumeAfterSuccessfulPersistence(
+                    selectedMode == .standard ? .standardProject : .precisionProject,
+                    state: purchaseState,
+                    persistenceID: persisted.quotaConsumptionID.rawValue
+                )
+            }
             persistedProject = project
             state = consumed ? .selected : .quotaRecoveryNeeded
             message = consumed
-                ? "Saved locally. Choose Run when you are ready to import or guide a completion."
+                ? (importedPlannedRoute
+                    ? "Imported route saved locally. No generation quota was used."
+                    : "Saved locally. Choose Run when you are ready to import or guide a completion.")
                 : "Saved locally. Your quota needs reconciliation before another generated project."
             return project
         } catch {
@@ -294,10 +377,58 @@ public final class CreateViewModel {
         }
     }
 
+    private func resolvedShape(proGranted: Bool) async throws -> ShapeSpec {
+        switch selectedInput {
+        case .template:
+            return try DefaultShapeTemplateProvider().makeShape(
+                TemplateShapeRequest(template: selectedTemplate)
+            )
+        case .sketch, .multiline:
+            guard !sketchStrokes.isEmpty,
+                  selectedInput != .multiline || proGranted else {
+                throw ShapeIntelligenceError.invalidSketch
+            }
+            let selectedStrokes = selectedInput == .sketch ? Array(sketchStrokes.prefix(1)) : sketchStrokes
+            let normalized = try DefaultSketchNormalizer().normalize(selectedStrokes)
+            return try ShapeSpec(
+                id: ShapeID(),
+                template: nil,
+                origin: .sketch,
+                normalizedPath: normalized.normalizedPath
+            )
+        case .text:
+            let trimmed = textInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.count == 1,
+               let character = trimmed.uppercased().first,
+               character.isASCII, character.isLetter {
+                return try DefaultShapeTemplateProvider().makeShape(
+                    TemplateShapeRequest(template: .initial, initial: character)
+                )
+            }
+            let intent = try await DeterministicShapeIntentInterpreter().interpretLocally(text: trimmed)
+            guard let template = intent.suggestedTemplate else {
+                throw ShapeIntelligenceError.unsupportedTemplate
+            }
+            let templateShape = try DefaultShapeTemplateProvider().makeShape(
+                TemplateShapeRequest(template: template)
+            )
+            return try ShapeSpec(
+                id: ShapeID(),
+                template: template,
+                origin: .intent,
+                normalizedPath: templateShape.normalizedPath
+            )
+        case .image, .routeFile:
+            throw ShapeIntelligenceError.modelUnavailable
+        }
+    }
+
     private func invalidatePreview() {
         candidates = []
         selectedCandidate = nil
         persistedProject = nil
+        preparedShapeSpec = nil
+        importedPlannedRoute = false
         state = .draft
     }
 }
@@ -316,17 +447,28 @@ public struct CreateHomeView: View {
     @State private var searchQuery = ""
     @State private var isEditorExpanded = false
     @State private var showsLocationPrimer = false
+    @State private var showsPlannedRouteImporter = false
+    @State private var sketchStrokes: [CreateSketchStroke] = []
+    @State private var purchaseState: PurchaseState = .free
 
     private let onRequestPro: () -> Void
     private let onProjectReady: (RouteProject) -> Void
+    private let purchaseProvider: any PurchaseProviding
+    private let entitlementRefreshRevision: Int
 
     public init(
         projects: any RouteProjectRepository,
         quota: ProjectQuotaLedger,
+        purchaseProvider: any PurchaseProviding = UnavailablePurchaseProvider(),
+        initialPurchaseState: PurchaseState = .free,
+        entitlementRefreshRevision: Int = 0,
         onRequestPro: @escaping () -> Void,
         onProjectReady: @escaping (RouteProject) -> Void
     ) {
         _model = State(initialValue: CreateViewModel(projects: projects, quota: quota))
+        _purchaseState = State(initialValue: initialPurchaseState)
+        self.purchaseProvider = purchaseProvider
+        self.entitlementRefreshRevision = entitlementRefreshRevision
         self.onRequestPro = onRequestPro
         self.onProjectReady = onProjectReady
     }
@@ -338,37 +480,36 @@ public struct CreateHomeView: View {
                 locationSource: model.locationSource,
                 pinCoordinate: coordinate(for: model.droppedPinAnchor),
                 candidates: model.candidates,
+                selectedCandidateID: model.selectedCandidate?.id,
                 mapCenterChanged: model.updateMapCenter,
                 pinDropped: model.dropPin
             )
             .ignoresSafeArea(edges: .top)
 
             VStack(spacing: SRTokens.spacing(.three)) {
-                MapFirstSearchBar(query: $searchQuery, search: search)
+                if model.candidates.isEmpty {
+                    MapFirstSearchBar(query: $searchQuery, isLoading: model.isSearching, search: search)
+                }
                 Spacer(minLength: SRTokens.spacing(.twelve))
-                if !isEditorExpanded {
+                if model.candidates.isEmpty {
                     MapFirstSourceStatus(source: model.locationSource, hasPin: model.droppedPinAnchor != nil)
                 }
                 MapFirstComposer(
                     selectedInput: model.selectedInput,
-                    selectedTemplate: $model.selectedTemplate,
+                    selectedTemplate: model.selectedTemplate,
                     distanceSelection: model.distanceSelection,
                     distanceMeters: model.distanceMeters,
                     minimumDistanceMeters: model.minimumDistanceMeters,
                     maximumDistanceMeters: model.maximumDistanceMeters,
                     state: model.state,
                     candidate: model.selectedCandidate,
+                    candidates: model.candidates,
                     message: model.message,
-                    isExpanded: $isEditorExpanded,
-                    chooseInput: chooseInput,
-                    selectDistancePreset: model.selectDistancePreset,
-                    selectDistanceRange: { minimum, maximum in
-                        model.selectDistanceRange(minimum: minimum, maximum: maximum)
-                    },
-                    decreaseMinimumDistance: { model.adjustMinimumDistance(by: -500) },
-                    increaseMinimumDistance: { model.adjustMinimumDistance(by: 500) },
-                    decreaseMaximumDistance: { model.adjustMaximumDistance(by: -500) },
-                    increaseMaximumDistance: { model.adjustMaximumDistance(by: 500) },
+                    isSaving: model.isSaving,
+                    isImportedPlannedRoute: model.importedPlannedRoute,
+                    change: { isEditorExpanded = true },
+                    importRoute: { showsPlannedRouteImporter = true },
+                    selectCandidate: model.select,
                     generate: generate,
                     save: save
                 )
@@ -377,18 +518,18 @@ public struct CreateHomeView: View {
             .padding(.top, SRTokens.spacing(.two))
             .padding(.bottom, SRTokens.spacing(.three))
 
-            MapFirstToolRail(
-                selectedSource: model.locationSource,
-                isLocating: model.isLocating,
-                currentLocation: useCurrentLocation,
-                mapCenter: model.useMapCenter,
-                dropPin: model.beginPinPlacement
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.top, SRTokens.spacing(.twelve) + SRTokens.spacing(.ten))
-            .padding(.trailing, SRTokens.spacing(.three))
-            .opacity(isEditorExpanded ? 0 : 1)
-            .allowsHitTesting(!isEditorExpanded)
+            if model.candidates.isEmpty {
+                MapFirstToolRail(
+                    selectedSource: model.locationSource,
+                    isLocating: model.isLocating,
+                    currentLocation: useCurrentLocation,
+                    mapCenter: model.useMapCenter,
+                    dropPin: model.beginPinPlacement
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.top, SRTokens.spacing(.twelve) + SRTokens.spacing(.ten))
+                .padding(.trailing, SRTokens.spacing(.three))
+            }
 
             if showsLocationPrimer {
                 MapFirstLocationPrimer(
@@ -398,15 +539,59 @@ public struct CreateHomeView: View {
             }
         }
         .background(SRTokens.color(.backgroundCanvas, scheme: colorScheme))
-        .accessibilityIdentifier("tab.create")
         .onChange(of: model.candidates) { _, candidates in
             guard let region = Self.region(fitting: candidates.flatMap(\.localPath.points)) else { return }
             cameraPosition = .region(region)
         }
-    }
-
-    private func chooseInput(_ input: CreateInput) {
-        if !model.chooseInput(input, proGranted: false) { onRequestPro() }
+        .task(id: entitlementRefreshRevision) {
+            purchaseState = await purchaseProvider.state()
+        }
+        .fileImporter(
+            isPresented: $showsPlannedRouteImporter,
+            allowedContentTypes: [.xml, .data],
+            allowsMultipleSelection: false,
+            onCompletion: importPlannedRoute
+        )
+        .sheet(isPresented: $isEditorExpanded) {
+            MapFirstEditorSheet(
+                selectedInput: model.selectedInput,
+                selectedTemplate: $model.selectedTemplate,
+                textInput: $model.textInput,
+                sketchStrokes: $sketchStrokes,
+                proGranted: purchaseState == .pro,
+                chooseInput: { input in
+                    guard model.chooseInput(input, proGranted: purchaseState == .pro) else {
+                        onRequestPro()
+                        return
+                    }
+                },
+                updateSketch: { strokes in
+                    model.updateSketch(strokes.map { stroke in
+                        SketchStrokeInput(points: stroke.points.map { point in
+                            RawCanvasPoint(x: point.x, y: point.y)
+                        })
+                    })
+                },
+                distanceSelection: model.distanceSelection,
+                distanceMeters: model.distanceMeters,
+                minimumDistanceMeters: model.minimumDistanceMeters,
+                maximumDistanceMeters: model.maximumDistanceMeters,
+                selectDistancePreset: model.selectDistancePreset,
+                selectDistanceRange: { minimum, maximum in
+                    guard purchaseState == .pro else {
+                        onRequestPro()
+                        return
+                    }
+                    model.selectDistanceRange(minimum: minimum, maximum: maximum)
+                },
+                decreaseMinimumDistance: { model.adjustMinimumDistance(by: -500) },
+                increaseMinimumDistance: { model.adjustMinimumDistance(by: 500) },
+                decreaseMaximumDistance: { model.adjustMaximumDistance(by: -500) },
+                increaseMaximumDistance: { model.adjustMaximumDistance(by: 500) }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
     }
 
     private func search() {
@@ -435,16 +620,23 @@ public struct CreateHomeView: View {
     }
 
     private func generate() {
-        isEditorExpanded = false
-        Task { await model.generateLocalPreview() }
+        Task { await model.generateLocalPreview(proGranted: purchaseState == .pro) }
     }
 
     private func save() {
         Task {
-            if let project = await model.persistSelectedProject() {
+            if let project = await model.persistSelectedProject(purchaseState: purchaseState) {
                 onProjectReady(project)
             }
         }
+    }
+
+    private func importPlannedRoute(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let url = urls.first else { return }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return }
+        _ = model.importPlannedRoute(fileName: url.lastPathComponent, data: data)
     }
 
     private func focusMap(on point: GeographicPoint, span: CLLocationDegrees) {
@@ -468,14 +660,18 @@ public struct CreateHomeView: View {
               let minimumLongitude = longitudes.min(), let maximumLongitude = longitudes.max() else {
             return nil
         }
+        let latitudeSpan = max(0.012, (maximumLatitude - minimumLatitude) * 2.2)
+        let longitudeSpan = max(0.008, (maximumLongitude - minimumLongitude) * 1.7)
         return MKCoordinateRegion(
             center: CLLocationCoordinate2D(
-                latitude: (minimumLatitude + maximumLatitude) / 2,
+                // The review card occupies the lower half of the display. Shift the camera south
+                // so the complete route sits in the unobscured upper map instead of under it.
+                latitude: (minimumLatitude + maximumLatitude) / 2 - latitudeSpan * 0.18,
                 longitude: (minimumLongitude + maximumLongitude) / 2
             ),
             span: MKCoordinateSpan(
-                latitudeDelta: max(0.006, (maximumLatitude - minimumLatitude) * 1.35),
-                longitudeDelta: max(0.006, (maximumLongitude - minimumLongitude) * 1.35)
+                latitudeDelta: latitudeSpan,
+                longitudeDelta: longitudeSpan
             )
         )
     }
@@ -486,6 +682,7 @@ private struct MapFirstCanvas: View {
     let locationSource: CreateLocationSource
     let pinCoordinate: CLLocationCoordinate2D?
     let candidates: [RouteCandidate]
+    let selectedCandidateID: RouteID?
     let mapCenterChanged: (CLLocationCoordinate2D) -> Void
     let pinDropped: (CLLocationCoordinate2D) -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -500,19 +697,20 @@ private struct MapFirstCanvas: View {
                     }
                 }
                 ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
+                    let isSelected = candidate.id == selectedCandidateID || (selectedCandidateID == nil && index == 0)
                     MapPolyline(coordinates: candidate.localPath.points.map {
                         CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
                     })
                     .stroke(
-                        index == 0
+                        isSelected
                             ? SRTokens.color(.routePrimary, scheme: colorScheme)
                             : SRTokens.color(.routeAlternative, scheme: colorScheme),
-                        style: StrokeStyle(lineWidth: index == 0 ? 7 : 4, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: isSelected ? 7 : 4, lineCap: .round, lineJoin: .round)
                     )
                 }
             }
             .mapStyle(.standard(elevation: .realistic, emphasis: .muted))
-            .mapControlVisibility(.hidden)
+            .mapControlVisibility(.visible)
             .onTapGesture { point in
                 guard locationSource == .pin,
                       let coordinate = proxy.convert(point, from: .local) else { return }
@@ -535,6 +733,7 @@ private struct MapFirstCanvas: View {
 
 private struct MapFirstSearchBar: View {
     @Binding var query: String
+    let isLoading: Bool
     let search: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
@@ -549,18 +748,25 @@ private struct MapFirstSearchBar: View {
                     .onSubmit(search)
                     .accessibilityIdentifier("create.search.field")
                 Button(action: search) {
-                    Text("Search")
-                        .font(SRTokens.font(.button))
-                        .foregroundStyle(SRTokens.color(.textInverse, scheme: colorScheme))
-                        .padding(.horizontal, SRTokens.spacing(.three))
-                        .frame(minHeight: SRTokens.size(.hitMinimum))
-                        .background(
-                            SRTokens.color(.routePrimary, scheme: colorScheme),
-                            in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
-                        )
+                    Group {
+                        if isLoading {
+                            ProgressView()
+                                .tint(SRTokens.color(.textInverse, scheme: colorScheme))
+                        } else {
+                            Text("Search")
+                                .font(SRTokens.font(.button))
+                        }
+                    }
+                    .foregroundStyle(SRTokens.color(.textInverse, scheme: colorScheme))
+                    .padding(.horizontal, SRTokens.spacing(.three))
+                    .frame(minWidth: 76, minHeight: SRTokens.size(.hitMinimum))
+                    .background(
+                        SRTokens.color(.routePrimary, scheme: colorScheme),
+                        in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                    )
                 }
                 .buttonStyle(.plain)
-                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoading)
                 .opacity(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
                 .accessibilityIdentifier("create.search.action")
             }
@@ -679,22 +885,20 @@ private struct MapFirstSourceStatus: View {
 
 private struct MapFirstComposer: View {
     let selectedInput: CreateInput
-    @Binding var selectedTemplate: ShapeTemplate
+    let selectedTemplate: ShapeTemplate
     let distanceSelection: CreateDistanceSelection
     let distanceMeters: Double
     let minimumDistanceMeters: Double
     let maximumDistanceMeters: Double
     let state: CreateState
     let candidate: RouteCandidate?
+    let candidates: [RouteCandidate]
     let message: String?
-    @Binding var isExpanded: Bool
-    let chooseInput: (CreateInput) -> Void
-    let selectDistancePreset: (Double) -> Void
-    let selectDistanceRange: (Double, Double) -> Void
-    let decreaseMinimumDistance: () -> Void
-    let increaseMinimumDistance: () -> Void
-    let decreaseMaximumDistance: () -> Void
-    let increaseMaximumDistance: () -> Void
+    let isSaving: Bool
+    let isImportedPlannedRoute: Bool
+    let change: () -> Void
+    let importRoute: () -> Void
+    let selectCandidate: (RouteCandidate) -> Void
     let generate: () -> Void
     let save: () -> Void
 
@@ -702,37 +906,25 @@ private struct MapFirstComposer: View {
         SRSurfaceChrome(cornerRadius: .sheet) {
             VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
                 MapFirstSelectionSummary(
+                    input: selectedInput,
                     template: selectedTemplate,
                     distanceSelection: distanceSelection,
                     distanceMeters: distanceMeters,
                     minimumDistanceMeters: minimumDistanceMeters,
                     maximumDistanceMeters: maximumDistanceMeters,
-                    isExpanded: isExpanded,
-                    toggle: { isExpanded.toggle() }
+                    change: change
                 )
 
-                if isExpanded {
-                    ScrollView {
-                        MapFirstEditorControls(
-                            selectedInput: selectedInput,
-                            selectedTemplate: $selectedTemplate,
-                            distanceSelection: distanceSelection,
-                            distanceMeters: distanceMeters,
-                            minimumDistanceMeters: minimumDistanceMeters,
-                            maximumDistanceMeters: maximumDistanceMeters,
-                            chooseInput: chooseInput,
-                            selectDistancePreset: selectDistancePreset,
-                            selectDistanceRange: selectDistanceRange,
-                            decreaseMinimumDistance: decreaseMinimumDistance,
-                            increaseMinimumDistance: increaseMinimumDistance,
-                            decreaseMaximumDistance: decreaseMaximumDistance,
-                            increaseMaximumDistance: increaseMaximumDistance
-                        )
-                    }
-                    .scrollIndicators(.hidden)
-                    .frame(maxHeight: 310)
-                } else if let candidate {
-                    MapFirstCandidateSummary(candidate: candidate)
+                if let candidate {
+                    MapFirstCandidateSummary(candidate: candidate, isImported: isImportedPlannedRoute)
+                }
+
+                if candidates.count > 1 {
+                    MapFirstCandidatePicker(
+                        candidates: candidates,
+                        selectedCandidateID: candidate?.id,
+                        select: selectCandidate
+                    )
                 }
 
                 if let message {
@@ -746,10 +938,20 @@ private struct MapFirstComposer: View {
                     title: primaryTitle,
                     icon: candidate == nil ? .routeCandidate : .success,
                     size: .large,
-                    isLoading: state == .generating,
+                    isLoading: state == .generating || isSaving,
                     action: candidate == nil ? generate : save
                 )
                 .accessibilityIdentifier(candidate == nil ? "create.generate" : "create.save")
+
+                if candidate == nil {
+                    SRButton(
+                        title: "Import GPX / TCX route",
+                        icon: .routeMap,
+                        style: .secondary,
+                        action: importRoute
+                    )
+                    .accessibilityIdentifier("create.import.planned-route")
+                }
 
                 HStack(spacing: SRTokens.spacing(.two)) {
                     SRIcon(.privacyLocal, size: .iconSmall, accessibility: .decorative)
@@ -763,25 +965,26 @@ private struct MapFirstComposer: View {
 
     private var primaryTitle: String {
         if state == .generating { return "Searching nearby road shapes" }
+        if isSaving { return "Saving route" }
         if candidate != nil { return "Save this route" }
         return "Generate road route"
     }
 }
 
 private struct MapFirstSelectionSummary: View {
+    let input: CreateInput
     let template: ShapeTemplate
     let distanceSelection: CreateDistanceSelection
     let distanceMeters: Double
     let minimumDistanceMeters: Double
     let maximumDistanceMeters: Double
-    let isExpanded: Bool
-    let toggle: () -> Void
+    let change: () -> Void
 
     var body: some View {
         HStack(spacing: SRTokens.spacing(.three)) {
-            SRIcon(CreatePresentation.icon(for: template), size: .iconLarge, accessibility: .decorative)
+            SRIcon(icon, size: .iconLarge, accessibility: .decorative)
             VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
-                Text("\(CreatePresentation.title(for: template)) route")
+                Text("\(title) route")
                     .font(SRTokens.font(.title3))
                 Text(
                     "\(CreatePresentation.distanceSummary(selection: distanceSelection, target: distanceMeters, minimum: minimumDistanceMeters, maximum: maximumDistanceMeters)) · walking roads"
@@ -790,12 +993,80 @@ private struct MapFirstSelectionSummary: View {
             }
             Spacer()
             SRButton(
-                title: isExpanded ? "Done" : "Change",
+                title: "Change",
                 icon: nil,
                 style: .tertiary,
-                action: toggle
+                action: change
             )
-            .frame(width: 104)
+            .accessibilityIdentifier("create.change-source")
+            .frame(minWidth: 88)
+        }
+    }
+
+    private var title: String {
+        input == .template ? CreatePresentation.title(for: template) : CreatePresentation.title(for: input)
+    }
+
+    private var icon: SRIconName {
+        input == .template ? CreatePresentation.icon(for: template) : CreatePresentation.icon(for: input)
+    }
+}
+
+private struct MapFirstEditorSheet: View {
+    let selectedInput: CreateInput
+    @Binding var selectedTemplate: ShapeTemplate
+    @Binding var textInput: String
+    @Binding var sketchStrokes: [CreateSketchStroke]
+    let proGranted: Bool
+    let chooseInput: (CreateInput) -> Void
+    let updateSketch: ([CreateSketchStroke]) -> Void
+    let distanceSelection: CreateDistanceSelection
+    let distanceMeters: Double
+    let minimumDistanceMeters: Double
+    let maximumDistanceMeters: Double
+    let selectDistancePreset: (Double) -> Void
+    let selectDistanceRange: (Double, Double) -> Void
+    let decreaseMinimumDistance: () -> Void
+    let increaseMinimumDistance: () -> Void
+    let decreaseMaximumDistance: () -> Void
+    let increaseMaximumDistance: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                MapFirstEditorControls(
+                    selectedInput: selectedInput,
+                    selectedTemplate: $selectedTemplate,
+                    textInput: $textInput,
+                    sketchStrokes: $sketchStrokes,
+                    proGranted: proGranted,
+                    chooseInput: chooseInput,
+                    updateSketch: updateSketch,
+                    distanceSelection: distanceSelection,
+                    distanceMeters: distanceMeters,
+                    minimumDistanceMeters: minimumDistanceMeters,
+                    maximumDistanceMeters: maximumDistanceMeters,
+                    selectDistancePreset: selectDistancePreset,
+                    selectDistanceRange: selectDistanceRange,
+                    decreaseMinimumDistance: decreaseMinimumDistance,
+                    increaseMinimumDistance: increaseMinimumDistance,
+                    decreaseMaximumDistance: decreaseMaximumDistance,
+                    increaseMaximumDistance: increaseMaximumDistance
+                )
+                .padding(SRTokens.spacing(.four))
+            }
+            .scrollIndicators(.hidden)
+            .background(SRTokens.color(.backgroundCanvas, scheme: colorScheme))
+            .navigationTitle("Route settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .font(SRTokens.font(.button))
+                }
+            }
         }
     }
 }
@@ -803,11 +1074,15 @@ private struct MapFirstSelectionSummary: View {
 private struct MapFirstEditorControls: View {
     let selectedInput: CreateInput
     @Binding var selectedTemplate: ShapeTemplate
+    @Binding var textInput: String
+    @Binding var sketchStrokes: [CreateSketchStroke]
+    let proGranted: Bool
+    let chooseInput: (CreateInput) -> Void
+    let updateSketch: ([CreateSketchStroke]) -> Void
     let distanceSelection: CreateDistanceSelection
     let distanceMeters: Double
     let minimumDistanceMeters: Double
     let maximumDistanceMeters: Double
-    let chooseInput: (CreateInput) -> Void
     let selectDistancePreset: (Double) -> Void
     let selectDistanceRange: (Double, Double) -> Void
     let decreaseMinimumDistance: () -> Void
@@ -816,10 +1091,30 @@ private struct MapFirstEditorControls: View {
     let increaseMaximumDistance: () -> Void
 
     private let columns = [GridItem(.flexible()), GridItem(.flexible())]
-    private let templates: [ShapeTemplate] = [.heart, .star, .dog, .cat, .fish]
+    private let templates: [ShapeTemplate] = [.heart, .star, .dog, .cat, .fish, .lightning, .crown]
 
     var body: some View {
         VStack(alignment: .leading, spacing: SRTokens.spacing(.four)) {
+            MapFirstEditorSectionTitle(title: "Route source")
+            CreateInputPicker(
+                selectedInput: selectedInput,
+                proGranted: proGranted,
+                select: chooseInput
+            )
+
+            if selectedInput == .text {
+                CreateTextShapeEditor(text: $textInput)
+            } else if selectedInput == .sketch || selectedInput == .multiline {
+                CreateSketchEditor(
+                    strokes: $sketchStrokes,
+                    allowsMultipleStrokes: selectedInput == .multiline,
+                    update: updateSketch
+                )
+            } else if let previewModel {
+                SRRoutePreview(model: previewModel)
+                    .frame(height: 176)
+            }
+
             MapFirstDistanceEditor(
                 selection: distanceSelection,
                 targetDistanceMeters: distanceMeters,
@@ -833,31 +1128,170 @@ private struct MapFirstEditorControls: View {
                 increaseMaximum: increaseMaximumDistance
             )
 
-            MapFirstEditorSectionTitle(title: "Shape")
-            LazyVGrid(columns: columns, spacing: SRTokens.spacing(.two)) {
-                ForEach(templates, id: \.self) { template in
-                    MapFirstChoiceTile(
-                        title: CreatePresentation.title(for: template),
-                        icon: CreatePresentation.icon(for: template),
-                        isSelected: template == selectedTemplate,
-                        action: { selectedTemplate = template }
-                    )
-                }
-            }
-
-            MapFirstEditorSectionTitle(title: "Input")
-            LazyVGrid(columns: columns, spacing: SRTokens.spacing(.two)) {
-                ForEach(CreateInput.allCases, id: \.rawValue) { input in
-                    MapFirstChoiceTile(
-                        title: CreatePresentation.title(for: input),
-                        icon: CreatePresentation.icon(for: input),
-                        isSelected: input == selectedInput,
-                        action: { chooseInput(input) }
-                    )
+            if selectedInput == .template {
+                MapFirstEditorSectionTitle(title: "Shape")
+                LazyVGrid(columns: columns, spacing: SRTokens.spacing(.two)) {
+                    ForEach(templates, id: \.self) { template in
+                        MapFirstChoiceTile(
+                            title: CreatePresentation.title(for: template),
+                            icon: CreatePresentation.icon(for: template),
+                            isSelected: template == selectedTemplate,
+                            action: { selectedTemplate = template }
+                        )
+                    }
                 }
             }
         }
     }
+
+    private var previewModel: SRRoutePreviewModel? {
+        guard let shape = try? DefaultShapeTemplateProvider().makeShape(
+            TemplateShapeRequest(template: selectedTemplate)
+        ), let stroke = shape.normalizedPath.strokes.first else {
+            return nil
+        }
+        let points = stroke.points.compactMap { try? SRNormalizedPreviewPoint(x: $0.x, y: $0.y) }
+        return try? SRRoutePreviewModel(
+            style: .planned,
+            state: .content,
+            points: points,
+            accessibilitySummary: "\(CreatePresentation.title(for: selectedTemplate)) route shape preview"
+        )
+    }
+}
+
+private struct CreateInputPicker: View {
+    let selectedInput: CreateInput
+    let proGranted: Bool
+    let select: (CreateInput) -> Void
+
+    private let inputs: [CreateInput] = [.template, .sketch, .text, .multiline]
+    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: SRTokens.spacing(.two)) {
+            ForEach(inputs, id: \.self) { input in
+                MapFirstChoiceTile(
+                    title: title(for: input),
+                    icon: CreatePresentation.icon(for: input),
+                    isSelected: input == selectedInput,
+                    action: { select(input) }
+                )
+                .accessibilityHint(input == .multiline && !proGranted ? "Requires Pro" : "")
+            }
+        }
+    }
+
+    private func title(for input: CreateInput) -> String {
+        input == .multiline && !proGranted ? "Multi-line · Pro" : CreatePresentation.title(for: input)
+    }
+}
+
+private struct CreateTextShapeEditor: View {
+    @Binding var text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SRTokens.spacing(.two)) {
+            TextField("A, heart, star, dog, cat, fish…", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.sentences)
+                .accessibilityIdentifier("create.text-shape")
+            Text("A single A–Z creates an initial. Shape names map locally to a known outline; for any more complex shape, draw it or import a route.")
+                .font(SRTokens.font(.caption))
+        }
+    }
+}
+
+private struct CreateSketchStroke: Identifiable, Equatable {
+    let id: UUID
+    var points: [CGPoint]
+
+    init(id: UUID = UUID(), points: [CGPoint]) {
+        self.id = id
+        self.points = points
+    }
+}
+
+private struct CreateSketchEditor: View {
+    @Binding var strokes: [CreateSketchStroke]
+    let allowsMultipleStrokes: Bool
+    let update: ([CreateSketchStroke]) -> Void
+    @State private var activeStroke: CreateSketchStroke?
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SRTokens.spacing(.two)) {
+            Canvas { context, size in
+                for stroke in strokes + (activeStroke.map { [$0] } ?? []) {
+                    guard let first = stroke.points.first else { continue }
+                    var path = Path()
+                    path.move(to: scaled(first, in: size))
+                    for point in stroke.points.dropFirst() {
+                        path.addLine(to: scaled(point, in: size))
+                    }
+                    context.stroke(
+                        path,
+                        with: .color(SRTokens.color(.routePrimary, scheme: colorScheme)),
+                        style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round)
+                    )
+                }
+            }
+            .frame(height: 220)
+            .background(
+                SRTokens.color(.surfaceBase, scheme: colorScheme),
+                in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                    .stroke(SRTokens.color(.borderSubtle, scheme: colorScheme), lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+            .gesture(drawGesture)
+            .accessibilityIdentifier("create.sketch-canvas")
+
+            HStack {
+                Text(allowsMultipleStrokes ? "Draw up to 16 separate lines." : "Draw one continuous line.")
+                    .font(SRTokens.font(.caption))
+                Spacer()
+                Button("Clear") {
+                    strokes = []
+                    activeStroke = nil
+                    update([])
+                }
+                .font(SRTokens.font(.button))
+            }
+        }
+    }
+
+    private var drawGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let point = normalized(value.location, in: value.startLocation)
+                if activeStroke == nil { activeStroke = CreateSketchStroke(points: [point]) }
+                guard activeStroke?.points.last != point else { return }
+                activeStroke?.points.append(point)
+            }
+            .onEnded { value in
+                guard var completed = activeStroke else { return }
+                completed.points.append(normalized(value.location, in: value.startLocation))
+                guard completed.points.count >= 2 else { activeStroke = nil; return }
+                if allowsMultipleStrokes {
+                    if strokes.count < 16 { strokes.append(completed) }
+                } else {
+                    strokes = [completed]
+                }
+                activeStroke = nil
+                update(strokes)
+            }
+    }
+
+    private func normalized(_ location: CGPoint, in _: CGPoint) -> CGPoint {
+        // Canvas size is fixed by the editor contract. Values are kept in raw canvas space and
+        // normalized by ShapeIntelligence, so clamping is only needed to keep drags in bounds.
+        CGPoint(x: min(max(0, location.x), 1_000), y: min(max(0, location.y), 220))
+    }
+
+    private func scaled(_ point: CGPoint, in _: CGSize) -> CGPoint { point }
 }
 
 private struct MapFirstEditorSectionTitle: View {
@@ -1171,6 +1605,7 @@ private struct MapFirstChoiceTile: View {
 
 private struct MapFirstCandidateSummary: View {
     let candidate: RouteCandidate
+    let isImported: Bool
 
     var body: some View {
         HStack(spacing: SRTokens.spacing(.three)) {
@@ -1178,14 +1613,61 @@ private struct MapFirstCandidateSummary: View {
             VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
                 Text("Road route ready")
                     .font(SRTokens.font(.bodyEmphasis))
-                Text("\(CreatePresentation.distanceLabel(candidate.estimatedDistanceMeters)) · MapKit walking route")
+                Text("\(CreatePresentation.distanceLabel(candidate.estimatedDistanceMeters)) · \(isImported ? "imported planned route" : "MapKit walking route")")
                     .font(SRTokens.font(.caption))
-                Text("Road-shape score \(Int(candidate.score.rounded())) / 100")
+                Text(isImported ? "Exact course geometry from your file" : "Road-shape score \(Int(candidate.score.rounded())) / 100")
                     .font(SRTokens.font(.caption))
             }
             Spacer()
             SRIcon(.success, accessibility: .nearbyLabel)
         }
+    }
+}
+
+private struct MapFirstCandidatePicker: View {
+    let candidates: [RouteCandidate]
+    let selectedCandidateID: RouteID?
+    let select: (RouteCandidate) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: SRTokens.spacing(.two)) {
+                ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
+                    let isSelected = candidate.id == selectedCandidateID
+                    Button {
+                        select(candidate)
+                    } label: {
+                        VStack(alignment: .leading, spacing: SRTokens.spacing(.one)) {
+                            Text("Option \(index + 1)")
+                                .font(SRTokens.font(.badge))
+                            Text(CreatePresentation.distanceLabel(candidate.estimatedDistanceMeters))
+                                .font(SRTokens.font(.bodyEmphasis))
+                            Text("Score \(Int(candidate.score.rounded()))")
+                                .font(SRTokens.font(.caption))
+                        }
+                        .foregroundStyle(SRTokens.color(.textPrimary, scheme: colorScheme))
+                        .padding(.horizontal, SRTokens.spacing(.three))
+                        .frame(minWidth: 104, minHeight: SRTokens.size(.buttonLarge), alignment: .leading)
+                        .background(
+                            SRTokens.color(isSelected ? .surfacePrivacy : .surfaceBase, scheme: colorScheme),
+                            in: RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: SRTokens.radius(.control), style: .continuous)
+                                .stroke(
+                                    SRTokens.color(isSelected ? .borderFocus : .borderSubtle, scheme: colorScheme),
+                                    lineWidth: isSelected ? 2 : 1
+                                )
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Route option \(index + 1), \(CreatePresentation.distanceLabel(candidate.estimatedDistanceMeters))")
+                    .accessibilityValue(isSelected ? "Selected" : "Not selected")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
     }
 }
 
@@ -1258,6 +1740,7 @@ private enum CreatePresentation {
         case .text: "Text prompt"
         case .image: "Image"
         case .multiline: "Multi-line"
+        case .routeFile: "Imported"
         }
     }
 
@@ -1268,6 +1751,7 @@ private enum CreatePresentation {
         case .text: .shapeInitials
         case .image: .routeMap
         case .multiline: .routePrecision
+        case .routeFile: .routeMap
         }
     }
 
@@ -1278,6 +1762,8 @@ private enum CreatePresentation {
         case .dog: "Dog"
         case .cat: "Cat"
         case .fish: "Fish"
+        case .lightning: "Lightning"
+        case .crown: "Crown"
         default: template.rawValue
         }
     }
@@ -1289,6 +1775,8 @@ private enum CreatePresentation {
         case .dog: .shapeDog
         case .cat: .shapeCat
         case .fish: .shapeFish
+        case .lightning: .routePrecision
+        case .crown: .challenge
         default: .shapeInitials
         }
     }

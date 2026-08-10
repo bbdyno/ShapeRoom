@@ -8,6 +8,42 @@ import XCTest
 #endif
 
 final class CloudDataTests: XCTestCase {
+    func testRepositoryRediscoversAndRefreshesRoomsAfterProcessLocalStateIsRecreated() async throws {
+        let (room, _) = try makeRoom()
+        let zone = try AcceptedShareZoneReference(opaqueHandle: "restored-zone")
+        let mapper = CloudRecordMapper()
+        let challenge = try makeChallenge(roomID: room.id, state: .scheduled)
+        let descriptors = try (mapper.records(for: room) + mapper.records(for: challenge)).map(mapper.descriptor)
+        let restoredVersion = try CloudRecordVersion(opaqueValue: "restored-challenge-version")
+        let transport = MockCloudKitTransport(
+            descriptors: descriptors,
+            discoveredRooms: [DiscoveredRoomZone(roomID: room.id, zone: zone)],
+            restoredChallengeVersions: [challenge.id: restoredVersion]
+        )
+        let local = LocalRoomRepository(accessGate: StaticRoomAccessGate(.ready))
+        let account = try CloudAccountScope(opaqueValue: "restored-account")
+        let zones = AcceptedShareZoneStore()
+        let repository = CloudKitRoomRepository(
+            local: local,
+            transport: transport,
+            account: account,
+            zones: zones
+        )
+
+        let restored = try await repository.rooms()
+        XCTAssertEqual(restored, [room])
+        let restoredZone = await zones.zone(roomID: room.id, account: account)
+        XCTAssertEqual(restoredZone, zone)
+        let restoredChallenge = try await repository.challenge(roomID: room.id)
+        XCTAssertEqual(restoredChallenge?.id, challenge.id)
+        let active = try await repository.transitionChallenge(
+            roomID: room.id,
+            to: .active,
+            by: room.hostID
+        )
+        XCTAssertEqual(active.state, .active)
+    }
+
     func testConfigurationAndUnavailableTransportAreFailClosedWithoutFallback() async throws {
         XCTAssertThrowsError(try CloudDataConfiguration(containerLabel: "ShapeRoom"))
         let configuration = try CloudDataConfiguration(containerLabel: "iCloud.io.shaperoom.tests")
@@ -72,10 +108,26 @@ final class CloudDataTests: XCTestCase {
     func testHostCreateIsAtomicRootShareAndParticipantUsesExactAcceptedZone() async throws {
         let (room, host) = try makeRoom()
         let account = try CloudAccountScope(opaqueValue: "account-1")
-        let transport = MockCloudKitTransport()
+        let invitationURL = try XCTUnwrap(URL(string: "https://www.icloud.com/share/example"))
+        let transport = MockCloudKitTransport(invitationURL: invitationURL)
         let local = MockRoomRepository()
-        let repository = CloudKitRoomRepository(local: local, transport: transport, account: account)
+        let storageDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CloudInvitationURLStore-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: storageDirectory) }
+        let storageURL = storageDirectory.appendingPathComponent("invitations.json")
+        let invitationStore = CloudInvitationURLStore(storageURL: storageURL)
+        let repository = CloudKitRoomRepository(
+            local: local,
+            transport: transport,
+            account: account,
+            invitationURLs: invitationStore
+        )
         _ = try await repository.create(room, quota: try RoomQuota(isPro: false, activeRooms: 0))
+        let storedInvitationURL = await repository.invitationURL(for: room.id)
+        XCTAssertEqual(storedInvitationURL, invitationURL)
+        let reloadedInvitationURL = await CloudInvitationURLStore(storageURL: storageURL)
+            .url(roomID: room.id, account: account)
+        XCTAssertEqual(reloadedInvitationURL, invitationURL)
         let descriptors = try await transport.fetchShared(in: try AcceptedShareZoneReference(opaqueHandle: "zone-test"))
         XCTAssertTrue(descriptors.contains { $0.record.recordType == .room })
 

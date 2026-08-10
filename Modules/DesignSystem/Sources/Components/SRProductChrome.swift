@@ -198,11 +198,28 @@ private struct SRSurfaceChromeContent<Content: View>: View {
         }
     }
 
+    @ViewBuilder
     private var fallbackContent: some View {
-        content
-            .background(SRTokens.color(surfaceToken, scheme: colorScheme, surfaceMode: mode), in: shape)
-            .overlay { shape.stroke(border, lineWidth: mode == .highContrast ? 2 : 1) }
-            .shadow(color: mode == .highContrast ? .clear : SRTokens.shadowColor(scheme: colorScheme), radius: 12, y: 4)
+        if mode == .tonalFallback {
+            content
+                .background {
+                    shape
+                        .fill(.thinMaterial)
+                        .overlay {
+                            shape.fill(
+                                SRTokens.color(.surfaceRaised, scheme: colorScheme, surfaceMode: mode)
+                                    .opacity(0.22)
+                            )
+                        }
+                }
+                .overlay { shape.stroke(border, lineWidth: 1) }
+                .shadow(color: SRTokens.shadowColor(scheme: colorScheme), radius: 12, y: 4)
+        } else {
+            content
+                .background(SRTokens.color(surfaceToken, scheme: colorScheme, surfaceMode: mode), in: shape)
+                .overlay { shape.stroke(border, lineWidth: mode == .highContrast ? 2 : 1) }
+                .shadow(color: mode == .highContrast ? .clear : SRTokens.shadowColor(scheme: colorScheme), radius: 12, y: 4)
+        }
     }
 
     private var surfaceToken: SRColorToken {

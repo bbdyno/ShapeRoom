@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftUI
 import AppCore
+import CompletionMatchingKit
 import DesignSystem
 import Domain
 
@@ -16,14 +17,26 @@ public struct LocalResultEntry: Codable, Equatable, Identifiable, Sendable {
     public let durationSeconds: Int
     public let isManual: Bool
     public let normalizedArtworkAvailable: Bool
+    public let normalizedArtwork: NormalizedPath?
+    public let completionBand: CompletionBand?
 
-    public init(id: UUID = UUID(), projectID: RouteProjectID, distanceMeters: Double, durationSeconds: Int, isManual: Bool) {
+    public init(
+        id: UUID = UUID(),
+        projectID: RouteProjectID,
+        distanceMeters: Double,
+        durationSeconds: Int,
+        isManual: Bool,
+        normalizedArtwork: NormalizedPath? = nil,
+        completionBand: CompletionBand? = nil
+    ) {
         self.id = id
         self.projectID = projectID
         self.distanceMeters = distanceMeters
         self.durationSeconds = durationSeconds
         self.isManual = isManual
-        self.normalizedArtworkAvailable = !isManual
+        self.normalizedArtworkAvailable = !isManual && normalizedArtwork != nil
+        self.normalizedArtwork = isManual ? nil : normalizedArtwork
+        self.completionBand = isManual ? nil : completionBand
     }
 }
 
@@ -78,8 +91,22 @@ public final class ResultTimelineViewModel {
         catch { errorMessage = "Local results could not be loaded." }
     }
 
-    public func append(projectID: RouteProjectID, distanceMeters: Double, durationSeconds: Int, isManual: Bool) async -> LocalResultEntry? {
-        let entry = LocalResultEntry(projectID: projectID, distanceMeters: distanceMeters, durationSeconds: durationSeconds, isManual: isManual)
+    public func append(
+        projectID: RouteProjectID,
+        distanceMeters: Double,
+        durationSeconds: Int,
+        isManual: Bool,
+        normalizedArtwork: NormalizedPath? = nil,
+        completionBand: CompletionBand? = nil
+    ) async -> LocalResultEntry? {
+        let entry = LocalResultEntry(
+            projectID: projectID,
+            distanceMeters: distanceMeters,
+            durationSeconds: durationSeconds,
+            isManual: isManual,
+            normalizedArtwork: normalizedArtwork,
+            completionBand: completionBand
+        )
         do {
             try await repository.append(entry)
             entries.append(entry)
@@ -121,7 +148,6 @@ public struct ResultsHomeView: View {
                         retryAction: { Task { await model.load() } }
                     )
                 }
-                RecapDetailPlaceholder()
             }
             .padding(SRTokens.spacing(.five))
             .frame(maxWidth: SRTokens.size(.contentMax), alignment: .leading)
@@ -198,29 +224,68 @@ private struct ResultDetailView: View {
             VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
                 Text("Result detail")
                     .font(SRTokens.font(.title2))
+                if let previewModel {
+                    SRRoutePreview(model: previewModel)
+                        .frame(height: 240)
+                }
                 Text("\(Int(entry.distanceMeters)) m · \(entry.durationSeconds / 60) min")
                     .font(SRTokens.font(.metricPrimary))
+                if let completionBand = entry.completionBand {
+                    HStack(spacing: SRTokens.spacing(.two)) {
+                        SRBadge(
+                            kind: completionBand == .matched ? .status : .privacy,
+                            title: completionTitle(for: completionBand).uppercased(),
+                            accessibilityLabel: completionTitle(for: completionBand)
+                        )
+                        Text(completionMessage(for: completionBand))
+                            .font(SRTokens.font(.caption))
+                    }
+                }
                 SRPrivacyLabel(
                     kind: entry.normalizedArtworkAvailable ? .normalizedShare : .localOnly,
-                    title: entry.normalizedArtworkAvailable ? "Sanitized preview available" : "Manual result stays local",
-                    message: entry.normalizedArtworkAvailable ? "Any later room share uses normalized artwork only." : "Manual results do not create a room-share payload.",
+                    title: entry.normalizedArtworkAvailable ? "Sanitized preview available" : privacyTitle,
+                    message: entry.normalizedArtworkAvailable ? "Any later room share uses normalized artwork only." : privacyMessage,
                     accessibilityHint: "Original route data remains excluded"
                 )
                 SRButton(title: "Back to Results", icon: .retry, style: .tertiary, action: dismiss)
             }
         }
     }
-}
 
-private struct RecapDetailPlaceholder: View {
-    var body: some View {
-        SRCard(variant: .room, isTappable: false, accessibilityLabel: "Private room recap") {
-            VStack(alignment: .leading, spacing: SRTokens.spacing(.two)) {
-                Text("Room recap")
-                    .font(SRTokens.font(.title3))
-                Text("Recaps appear here only after a private iCloud Room reveals them. They contain no original route data.")
-                    .font(SRTokens.font(.caption))
-            }
+    private var previewModel: SRRoutePreviewModel? {
+        guard let stroke = entry.normalizedArtwork?.strokes.first else { return nil }
+        let points = stroke.points.compactMap { try? SRNormalizedPreviewPoint(x: $0.x, y: $0.y) }
+        return try? SRRoutePreviewModel(
+            style: .visited,
+            state: .content,
+            points: points,
+            accessibilitySummary: "Sanitized completed route artwork"
+        )
+    }
+
+    private var privacyTitle: String {
+        entry.isManual ? "Manual result stays local" : "Older local result"
+    }
+
+    private var privacyMessage: String {
+        entry.isManual
+            ? "Manual results do not create a room-share payload."
+            : "This result was saved before normalized artwork was stored. Its route details remain local."
+    }
+
+    private func completionTitle(for band: CompletionBand) -> String {
+        switch band {
+        case .matched: "Matched"
+        case .partial: "Partial"
+        case .notMatched: "Not matched"
+        }
+    }
+
+    private func completionMessage(for band: CompletionBand) -> String {
+        switch band {
+        case .matched: "The completed route closely followed the planned shape."
+        case .partial: "Part of the planned shape was completed."
+        case .notMatched: "The completion did not match enough of the planned shape."
         }
     }
 }

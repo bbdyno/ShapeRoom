@@ -18,6 +18,101 @@ public protocol PlannedRouteGPXExporting: Sendable {
     func export(selectedCandidate: RouteCandidate) -> Data
 }
 
+public struct ImportedPlannedRoute: Equatable, Sendable {
+    public let shapeSpec: ShapeSpec
+    public let candidate: RouteCandidate
+
+    public init(shapeSpec: ShapeSpec, candidate: RouteCandidate) {
+        self.shapeSpec = shapeSpec
+        self.candidate = candidate
+    }
+}
+
+public enum PlannedRouteFileImportResult: Equatable, Sendable {
+    case accepted(ImportedPlannedRoute)
+    case rejected(WorkoutFileImportFailure)
+}
+
+public protocol PlannedRouteFileImporting: Sendable {
+    func importRoute(_ request: WorkoutFileImportRequest) -> PlannedRouteFileImportResult
+}
+
+/// Imports a user-authored geographic course as a planned route. This intentionally does not
+/// create a recorded workout or completion: the imported coordinates remain the course the user
+/// chose to follow and are persisted only through the local RouteProject repository.
+public struct LocalPlannedRouteFileImporter: PlannedRouteFileImporting {
+    private let workoutImporter = LocalWorkoutFileImporter()
+
+    public init() {}
+
+    public func importRoute(_ request: WorkoutFileImportRequest) -> PlannedRouteFileImportResult {
+        switch workoutImporter.validate(request) {
+        case .rejected(let failure):
+            return .rejected(failure)
+        case .accepted(let parsed):
+            guard let localPath = parsed.localPath,
+                  let normalizedPath = try? normalizedPath(for: localPath),
+                  let shapeSpec = try? ShapeSpec(
+                    id: ShapeID(),
+                    template: nil,
+                    origin: .sketch,
+                    normalizedPath: normalizedPath
+                  ),
+                  let candidate = try? RouteCandidate(
+                    id: RouteID(),
+                    normalizedPath: normalizedPath,
+                    localPath: localPath,
+                    estimatedDistanceMeters: routeLength(localPath.points),
+                    expectedDurationSeconds: max(1, Int((routeLength(localPath.points) / 1.35).rounded())),
+                    score: 100
+                  ) else {
+                return .rejected(.missingRoute)
+            }
+            return .accepted(ImportedPlannedRoute(shapeSpec: shapeSpec, candidate: candidate))
+        }
+    }
+
+    private func normalizedPath(for path: LocalRoutePath) throws -> NormalizedPath {
+        let points = path.points
+        guard let minimumLatitude = points.map(\.latitude).min(),
+              let maximumLatitude = points.map(\.latitude).max(),
+              !points.isEmpty else {
+            throw WorkoutFileImportFailure.missingRoute
+        }
+        let referenceLatitude = points.reduce(0.0) { $0 + $1.latitude } / Double(points.count)
+        let longitudeScale = cos(referenceLatitude * .pi / 180)
+        let projectedLongitudes = points.map { $0.longitude * longitudeScale }
+        guard let minimumLongitude = projectedLongitudes.min(),
+              let maximumLongitude = projectedLongitudes.max() else {
+            throw WorkoutFileImportFailure.missingRoute
+        }
+        let latitudeExtent = maximumLatitude - minimumLatitude
+        let longitudeExtent = maximumLongitude - minimumLongitude
+        let extent = max(latitudeExtent, longitudeExtent)
+        guard extent.isFinite, extent > 0 else { throw WorkoutFileImportFailure.missingRoute }
+        let normalized = try zip(points, projectedLongitudes).map { point, projectedLongitude in
+            try NormalizedPoint(
+                x: 0.04 + 0.92 * (projectedLongitude - minimumLongitude) / extent,
+                y: 0.04 + 0.92 * (maximumLatitude - point.latitude) / extent
+            )
+        }
+        return try NormalizedPath(strokes: [try NormalizedStroke(points: normalized)])
+    }
+
+    private func routeLength(_ points: [GeographicPoint]) -> Double {
+        zip(points, points.dropFirst()).reduce(0) { total, pair in
+            let latitudeDelta = (pair.1.latitude - pair.0.latitude) * .pi / 180
+            let longitudeDelta = (pair.1.longitude - pair.0.longitude) * .pi / 180
+            let firstLatitude = pair.0.latitude * .pi / 180
+            let secondLatitude = pair.1.latitude * .pi / 180
+            let haversine = sin(latitudeDelta / 2) * sin(latitudeDelta / 2)
+                + cos(firstLatitude) * cos(secondLatitude)
+                * sin(longitudeDelta / 2) * sin(longitudeDelta / 2)
+            return total + 6_371_000 * 2 * atan2(sqrt(haversine), sqrt(max(0, 1 - haversine)))
+        }
+    }
+}
+
 public struct LocalPlannedRouteGPXExporter: PlannedRouteGPXExporting {
     public init() {}
     public func export(_ path: LocalRoutePath) -> Data {

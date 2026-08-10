@@ -662,15 +662,38 @@ public enum QuotaConsumption: Sendable { case standardProject, precisionProject,
 public actor ProjectQuotaLedger {
     private let ledger: UsageQuotaLedger
 
-    public init(defaults: UserDefaults? = nil, namespace: String = UUID().uuidString, calendar: Calendar = .current) {
+    public init(
+        defaults: UserDefaults? = nil,
+        namespace: String = UUID().uuidString,
+        calendar: Calendar = .current,
+        storageDirectory: URL? = nil
+    ) {
         _ = defaults
-        _ = calendar
-        let scope = QuotaProfileScope(namespace) ?? QuotaProfileScope()
+        let normalizedNamespace = String(namespace.prefix(128).map { character in
+            character.isLetter || character.isNumber || character == "-" || character == "_" ? character : "-"
+        })
+        let scope = QuotaProfileScope(normalizedNamespace) ?? QuotaProfileScope()
+        let localStore: any QuotaLocalStore
+        let watermarkStore: any QuotaWatermarkStore
+
+        if let storageDirectory {
+            localStore = FileQuotaLocalStore(directory: storageDirectory)
+#if canImport(Security)
+            watermarkStore = KeychainQuotaWatermarkStore()
+#else
+            watermarkStore = InMemoryQuotaWatermarkStore()
+#endif
+        } else {
+            localStore = InMemoryQuotaLocalStore()
+            watermarkStore = InMemoryQuotaWatermarkStore()
+        }
+
         ledger = UsageQuotaLedger(
             profile: scope,
-            local: InMemoryQuotaLocalStore(),
-            watermark: InMemoryQuotaWatermarkStore(),
-            privateStore: UnavailablePrivateQuotaStore()
+            local: localStore,
+            watermark: watermarkStore,
+            privateStore: UnavailablePrivateQuotaStore(),
+            clock: SystemQuotaClock(calendar: calendar)
         )
     }
 
@@ -710,6 +733,10 @@ public actor ProjectQuotaLedger {
     @available(*, deprecated, message: "Pass the persisted project identifier for idempotence.")
     public func consumeAfterSuccessfulPersistence(_ event: QuotaConsumption, state: PurchaseState) async -> Bool {
         await consumeAfterSuccessfulPersistence(event, state: state, persistenceID: UUID())
+    }
+
+    public func clearLocalData() async {
+        await ledger.clearLocalData()
     }
 
     private func legacyEntitlement(for state: PurchaseState) -> EntitlementSnapshot {

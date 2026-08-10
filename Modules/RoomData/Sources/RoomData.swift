@@ -1016,14 +1016,24 @@ public actor LocalRoomRepository: RoomRepository, RoomMutationLeasing {
 
     public func visibleResults(roomID: RoomID, for member: RoomMemberID) throws -> [RoomPublishedResultView] {
         guard let challenge = challenges[roomID] else { throw RoomDataError.invalidChallenge }
-        return results.values
-            .filter { $0.roomID == roomID && !blocked.contains($0.memberID) }
+        let revealComplete = challenge.state == .revealed || challenge.state == .archived
+        return try results.values
+            .filter {
+                $0.roomID == roomID
+                    && $0.challengeID == challenge.id
+                    && !blocked.contains($0.memberID)
+            }
             .filter { value in
-                challenge.revealMode == .blind && challenge.state != .revealed
+                challenge.revealMode == .blind && !revealComplete
                     ? value.memberID == member
-                    : value.visibility == .visible
+                    : true
             }
             .sorted { $0.opaqueResultID < $1.opaqueResultID }
+            .map { value in
+                revealComplete && value.visibility != .visible
+                    ? try value.changingVisibility(to: .visible)
+                    : value
+            }
     }
 
     public func reveal(roomID: RoomID, by actor: RoomMemberID) async throws -> RoomChallenge {
@@ -1049,7 +1059,9 @@ public actor LocalRoomRepository: RoomRepository, RoomMutationLeasing {
             throw RoomDataError.memberWriteDenied
         }
         guard let result = results[reaction.opaqueResultID], result.challengeID == reaction.challengeID,
-              result.visibility == .visible, !blocked.contains(result.memberID) else { throw RoomDataError.resultNotVisible }
+              let challenge = challenges[reaction.roomID],
+              result.visibility == .visible || challenge.state == .revealed || challenge.state == .archived,
+              !blocked.contains(result.memberID) else { throw RoomDataError.resultNotVisible }
         if let message = reaction.message {
             switch await profanityFilter.evaluate(message) {
             case .allowed: break
@@ -1080,7 +1092,9 @@ public actor LocalRoomRepository: RoomRepository, RoomMutationLeasing {
             throw RoomDataError.memberWriteDenied
         }
         guard let result = results[reaction.opaqueResultID], result.challengeID == reaction.challengeID,
-              result.visibility == .visible, !blocked.contains(result.memberID) else { throw RoomDataError.resultNotVisible }
+              let challenge = challenges[reaction.roomID],
+              result.visibility == .visible || challenge.state == .revealed || challenge.state == .archived,
+              !blocked.contains(result.memberID) else { throw RoomDataError.resultNotVisible }
         if let message = reaction.message {
             switch await profanityFilter.evaluate(message) {
             case .allowed: break
@@ -1104,7 +1118,11 @@ public actor LocalRoomRepository: RoomRepository, RoomMutationLeasing {
         guard let room = storedRooms[roomID], let challenge = challenges[roomID] else { throw RoomDataError.invalidRoom }
         guard challenge.state == .revealed || challenge.state == .archived else { throw RoomDataError.revealUnavailable }
         let visible = results.values
-            .filter { $0.roomID == roomID && $0.visibility == .visible && !blocked.contains($0.memberID) }
+            .filter {
+                $0.roomID == roomID
+                    && $0.challengeID == challenge.id
+                    && !blocked.contains($0.memberID)
+            }
             .sorted { $0.opaqueResultID < $1.opaqueResultID }
         return try RoomRecap(
             roomID: roomID,

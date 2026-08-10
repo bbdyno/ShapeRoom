@@ -61,6 +61,39 @@ final class RoomDataTests: XCTestCase {
         XCTAssertEqual(saved.revision, try RoomRevision(1))
     }
 
+    func testCloudStyleChallengeTransitionRevealsConcealedResultsAndKeepsThemVisibleWhenArchived() async throws {
+        let (room, host) = try makeRoom()
+        let repository = MockRoomRepository(rooms: [room])
+        let challenge = try makeChallenge(roomID: room.id, state: .scheduled, mode: .blind)
+        let savedRoom = try await repository.saveChallenge(challenge, by: host.id, expected: room.revision)
+        _ = try await repository.transitionChallenge(roomID: room.id, to: .active, by: host.id)
+        let concealed = try await repository.applyPublishedResult(
+            makeResult(roomID: room.id, challengeID: challenge.id, memberID: host.id)
+        )
+        XCTAssertEqual(concealed.visibility, .concealed)
+
+        _ = try await repository.transitionChallenge(roomID: room.id, to: .completed, by: host.id)
+        _ = try await repository.transitionChallenge(roomID: room.id, to: .revealed, by: host.id)
+        let revealedResults = try await repository.visibleResults(roomID: room.id, for: host.id)
+        XCTAssertEqual(revealedResults.first?.visibility, .visible)
+
+        let reaction = try RoomReaction(
+            id: ReactionID(),
+            roomID: room.id,
+            challengeID: challenge.id,
+            opaqueResultID: concealed.opaqueResultID,
+            memberID: host.id,
+            emoji: .clap
+        )
+        _ = try await repository.react(reaction, expected: savedRoom.revision)
+        _ = try await repository.transitionChallenge(roomID: room.id, to: .archived, by: host.id)
+        let archivedResults = try await repository.visibleResults(roomID: room.id, for: host.id)
+        XCTAssertEqual(archivedResults.count, 1)
+        XCTAssertEqual(archivedResults.first?.visibility, .visible)
+        let recap = try await repository.recap(roomID: room.id)
+        XCTAssertEqual(recap.submittedCount, 1)
+    }
+
     func testReactionRequiresVisibleResultAndConservativeModeration() async throws {
         let (room, host) = try makeRoom()
         let filter = FixedProfanityFilter(.unavailable)

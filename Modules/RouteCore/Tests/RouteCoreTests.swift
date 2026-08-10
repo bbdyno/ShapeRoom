@@ -179,6 +179,106 @@ final class RouteCoreTests: XCTestCase {
         }
     }
 
+    func testRoadSolverReturnsLabelledNearbyAlternativeInsteadOfDiscardingRecognisableCourse() async throws {
+        let fixture = try await DemoRouteFixture.heart()
+        let solver = MapKitRouteProvider(
+            waypointProjector: FixedDistanceWaypointProjector(distanceMeters: 1_450),
+            legProvider: StraightWalkingLegProvider()
+        )
+
+        let generated = try await solver.generate(fixture.request, context: fixture.planningContext)
+        let candidate = try XCTUnwrap(generated.first)
+
+        XCTAssertFalse(fixture.planningContext.distancePreference.contains(candidate.estimatedDistanceMeters))
+        XCTAssertEqual(candidate.estimatedDistanceMeters, 1_450, accuracy: 1)
+        let score = try DefaultRouteCandidateScorer().score(
+            candidate: candidate,
+            request: fixture.request,
+            context: fixture.planningContext
+        )
+        XCTAssertGreaterThan(score.shapeFidelity, 0.94)
+    }
+
+    func testAllVisibleTemplatesKeepAHighFidelitySilhouetteAtAnyHeading() async throws {
+        let provider = DefaultShapeTemplateProvider()
+        for template in [ShapeTemplate.heart, .star, .dog, .cat, .fish] {
+            let shape = try provider.makeShape(TemplateShapeRequest(template: template))
+            let request = try RouteGenerationRequest(shapeSpec: shape, mode: .standard, candidateLimit: 1)
+            for heading in [0.0, 45.0, 135.0, 270.0] {
+                let context = try RoutePlanningContext(
+                    anchor: GeographicPoint(latitude: 37.5665, longitude: 126.9780),
+                    targetDistanceMeters: 3_000,
+                    headingDegrees: heading
+                )
+                let candidate = try await SyntheticRouteProvider(context: context).generate(request)[0]
+                guard case .feasible(let score) = try DefaultRouteCandidateValidator().validate(
+                    candidate: candidate,
+                    request: request,
+                    context: context
+                ) else {
+                    return XCTFail("\(template.rawValue) must remain identifiable at heading \(heading)")
+                }
+                XCTAssertGreaterThan(score.shapeFidelity, 0.94, "\(template.rawValue) lost its silhouette")
+            }
+        }
+    }
+
+    func testMapProjectionMatchesCanvasVerticalDirectionAndKeepsOpenSketchOpen() throws {
+        let template = try DefaultShapeTemplateProvider().makeShape(TemplateShapeRequest(template: .heart))
+        let request = try RouteGenerationRequest(shapeSpec: template, mode: .standard, candidateLimit: 1)
+        let context = try RoutePlanningContext(
+            anchor: GeographicPoint(latitude: 37.5665, longitude: 126.9780),
+            targetDistanceMeters: 1_000
+        )
+        let templateWaypoints = try DeterministicWalkingWaypointProjector().waypoints(
+            for: request,
+            context: context,
+            candidateIndex: 0
+        )
+        XCTAssertEqual(templateWaypoints.count, 7, "A short template must use only its shape-defining vertices")
+        XCTAssertEqual(templateWaypoints.first, templateWaypoints.last, "A closed template must remain closed")
+        XCTAssertLessThan(try XCTUnwrap(templateWaypoints.first).latitude, context.anchor.latitude)
+
+        let openPath = try NormalizedPath(strokes: [
+            NormalizedStroke(points: [
+                NormalizedPoint(x: 0.1, y: 0.8),
+                NormalizedPoint(x: 0.5, y: 0.2),
+                NormalizedPoint(x: 0.9, y: 0.8),
+            ]),
+        ])
+        let sketch = try ShapeSpec(id: ShapeID(), template: nil, origin: .sketch, normalizedPath: openPath)
+        let openRequest = try RouteGenerationRequest(shapeSpec: sketch, mode: .standard, candidateLimit: 1)
+        let openWaypoints = try DeterministicWalkingWaypointProjector().waypoints(
+            for: openRequest,
+            context: context,
+            candidateIndex: 0
+        )
+        XCTAssertNotEqual(openWaypoints.first, openWaypoints.last, "An open user stroke must not be closed implicitly")
+    }
+
+    func testUnrecognizableStraightRouteIsRejectedEvenWhenDistanceFits() async throws {
+        let fixture = try await DemoRouteFixture.heart()
+        let center = fixture.planningContext.anchor
+        let path = try LocalRoutePath(points: [
+            GeographicPoint(latitude: center.latitude, longitude: center.longitude - 0.0045),
+            GeographicPoint(latitude: center.latitude, longitude: center.longitude + 0.0045),
+        ])
+        let candidate = try RouteCandidate(
+            id: RouteID(),
+            normalizedPath: fixture.shapeSpec.normalizedPath,
+            localPath: path,
+            estimatedDistanceMeters: fixture.planningContext.targetDistanceMeters,
+            score: 1
+        )
+        guard case .unavailable(.invalidCandidate) = try DefaultRouteCandidateValidator().validate(
+            candidate: candidate,
+            request: fixture.request,
+            context: fixture.planningContext
+        ) else {
+            return XCTFail("Distance alone must not certify an unrecognizable route")
+        }
+    }
+
     func testLocalRouteProjectRepositoryPersistsAtomicallyAndIsIdempotent() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("RouteCoreTests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -304,5 +404,26 @@ private struct HeadingSensitiveWaypointProjector: WalkingRouteWaypointProjecting
 private struct StraightWalkingLegProvider: WalkingRouteLegProviding {
     func walkingLeg(from source: GeographicPoint, to destination: GeographicPoint) async throws -> WalkingRouteLeg {
         try WalkingRouteLeg(points: [source, destination])
+    }
+}
+
+private struct FixedDistanceWaypointProjector: WalkingRouteWaypointProjecting {
+    let distanceMeters: Double
+
+    func waypoints(
+        for request: RouteGenerationRequest,
+        context: RoutePlanningContext,
+        candidateIndex: Int
+    ) throws -> [GeographicPoint] {
+        let fixedContext = try RoutePlanningContext(
+            anchor: context.anchor,
+            targetDistanceMeters: distanceMeters,
+            headingDegrees: context.headingDegrees
+        )
+        return try DeterministicWalkingWaypointProjector().waypoints(
+            for: request,
+            context: fixedContext,
+            candidateIndex: candidateIndex
+        )
     }
 }

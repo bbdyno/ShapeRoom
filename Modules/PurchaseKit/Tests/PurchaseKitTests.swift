@@ -33,6 +33,34 @@ final class PurchaseKitTests: XCTestCase {
         XCTAssertFalse(EntitlementSnapshot(state: .unavailable, provenance: .lastVerifiedStoreKit, freshness: .stale, lastVerifiedState: .active).grantsPro)
     }
 
+#if DEBUG
+    func testDebugProOverrideIsExplicitReversibleAndNeverInventsOffers() async {
+        let provider = DebugPurchaseProvider(wrapping: DemoPurchaseProvider())
+
+        let initialState = await provider.state()
+        let initialOverride = await provider.isProOverrideEnabled()
+        XCTAssertEqual(initialState, .free)
+        XCTAssertFalse(initialOverride)
+        await provider.setProOverrideEnabled(true)
+        let enabledOverride = await provider.isProOverrideEnabled()
+        let enabledState = await provider.state()
+        let gatedAction = await provider.beginExplicitProAction(.multipleCandidates)
+        let debugPurchase = await provider.purchase(.monthly)
+        let debugOffers = await provider.availableOffers()
+        XCTAssertTrue(enabledOverride)
+        XCTAssertEqual(enabledState, .pro)
+        XCTAssertEqual(gatedAction, .pro)
+        XCTAssertEqual(debugPurchase, .pro)
+        XCTAssertTrue(debugOffers.isEmpty)
+
+        await provider.setProOverrideEnabled(false)
+        let restoredState = await provider.state()
+        let restoredPurchase = await provider.purchase(.monthly)
+        XCTAssertEqual(restoredState, .free)
+        XCTAssertEqual(restoredPurchase, .unavailable)
+    }
+#endif
+
     func testCatalogUsesOnlyStoreKitLocalizedOffersAndNoSyntheticFoundingProduct() async {
         let monthly = catalog.monthlyIdentifier
         let valid = StoreKitProductOffer(identifier: monthly, kind: .monthly, localizedPrice: "₩7,000")!

@@ -7,6 +7,19 @@ import PurchaseKit
 
 public enum FeatureProfileBoundary { public static let isBootstrap = false }
 
+public struct ProfileDebugEntitlementControls {
+    let isEnabled: () async -> Bool
+    let setEnabled: (Bool) async -> Void
+
+    public init(
+        isEnabled: @escaping () async -> Bool,
+        setEnabled: @escaping (Bool) async -> Void
+    ) {
+        self.isEnabled = isEnabled
+        self.setEnabled = setEnabled
+    }
+}
+
 @MainActor
 @Observable
 public final class ProfileViewModel {
@@ -53,17 +66,20 @@ public struct ProfileView: View {
     private let onRequestPro: () -> Void
     private let onResetLocalData: () -> Void
     private let onReplayOnboarding: () -> Void
+    private let debugEntitlementControls: ProfileDebugEntitlementControls?
 
     public init(
         profileService: LocalProfileService,
         onRequestPro: @escaping () -> Void,
         onResetLocalData: @escaping () -> Void,
-        onReplayOnboarding: @escaping () -> Void
+        onReplayOnboarding: @escaping () -> Void,
+        debugEntitlementControls: ProfileDebugEntitlementControls? = nil
     ) {
         _model = State(initialValue: ProfileViewModel(service: profileService))
         self.onRequestPro = onRequestPro
         self.onResetLocalData = onResetLocalData
         self.onReplayOnboarding = onReplayOnboarding
+        self.debugEntitlementControls = debugEntitlementControls
     }
 
     public var body: some View {
@@ -81,6 +97,11 @@ public struct ProfileView: View {
                     )
                 }
                 ProfilePlanCard(openPaywall: onRequestPro)
+#if DEBUG
+                if let debugEntitlementControls {
+                    ProfileDebugEntitlementCard(controls: debugEntitlementControls)
+                }
+#endif
                 ProfileAfterpaceCard()
                 ProfileResetCard(
                     showingConfirmation: $showResetConfirmation,
@@ -102,6 +123,51 @@ public struct ProfileView: View {
         .accessibilityIdentifier("tab.me")
     }
 }
+
+#if DEBUG
+private struct ProfileDebugEntitlementCard: View {
+    let controls: ProfileDebugEntitlementControls
+    @State private var isProEnabled = false
+    @State private var isUpdating = false
+
+    var body: some View {
+        SRCard(variant: .warning, isTappable: false, accessibilityLabel: "Debug entitlement controls") {
+            VStack(alignment: .leading, spacing: SRTokens.spacing(.three)) {
+                Text(verbatim: "DEBUG · Pro test mode")
+                    .font(SRTokens.font(.title3))
+                Text(verbatim: "Tests Pro gates locally. It does not create an App Store transaction and is absent from Release builds.")
+                    .font(SRTokens.font(.caption))
+
+                SRButton(
+                    title: isProEnabled ? "Disable Pro test mode" : "Enable Pro test mode",
+                    icon: .pro,
+                    style: .secondary,
+                    isLoading: isUpdating,
+                    action: toggleProMode
+                )
+                .accessibilityIdentifier("debug.pro-mode.toggle")
+
+                Text(verbatim: isProEnabled ? "Pro test access is ON" : "StoreKit entitlement is in control")
+                    .font(SRTokens.font(.caption))
+            }
+        }
+        .task {
+            isProEnabled = await controls.isEnabled()
+        }
+    }
+
+    private func toggleProMode() {
+        guard !isUpdating else { return }
+        let nextValue = !isProEnabled
+        isUpdating = true
+        Task {
+            await controls.setEnabled(nextValue)
+            isProEnabled = await controls.isEnabled()
+            isUpdating = false
+        }
+    }
+}
+#endif
 
 private struct ProfileHeader: View {
     var body: some View {

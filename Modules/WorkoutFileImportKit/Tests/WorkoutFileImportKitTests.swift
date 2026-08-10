@@ -29,4 +29,20 @@ final class WorkoutFileImportKitTests: XCTestCase {
         XCTAssertTrue(text.contains("ShapeRoom planned route"))
         XCTAssertFalse(text.contains("HealthKit"))
     }
+
+    func testGPXCanBecomeAPlannedRouteWithoutBecomingACompletion() throws {
+        let data = Data("<gpx><trk><trkseg><trkpt lat=\"37.5\" lon=\"127.0\"/><trkpt lat=\"37.501\" lon=\"127.001\"/><trkpt lat=\"37.5\" lon=\"127.002\"/></trkseg></trk></gpx>".utf8)
+        let result = LocalPlannedRouteFileImporter().importRoute(
+            WorkoutFileImportRequest(fileName: "my-course.gpx", kind: .gpx, data: data)
+        )
+
+        guard case .accepted(let imported) = result else {
+            return XCTFail("Expected a planned route")
+        }
+        XCTAssertNil(imported.shapeSpec.template)
+        XCTAssertEqual(imported.shapeSpec.origin, .sketch)
+        XCTAssertEqual(imported.candidate.localPath.points.count, 3)
+        XCTAssertEqual(imported.candidate.score, 100)
+        XCTAssertGreaterThan(imported.candidate.estimatedDistanceMeters, 100)
+    }
 }

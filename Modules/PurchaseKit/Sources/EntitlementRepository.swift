@@ -343,3 +343,43 @@ public struct DemoPurchaseProvider: PurchaseProviding {
     public func purchase(_: ProProduct) async -> PurchaseState { .unavailable }
     public func restorePurchases() async -> PurchaseState { .free }
 }
+
+#if DEBUG
+/// Debug-build-only feature entitlement override. It never creates, finishes, or stores a
+/// StoreKit transaction; disabling it immediately returns every call to the wrapped provider.
+public actor DebugPurchaseProvider: PurchaseProviding {
+    private let wrapped: any PurchaseProviding
+    private var proOverrideEnabled: Bool
+
+    public init(wrapping wrapped: any PurchaseProviding, proOverrideEnabled: Bool = false) {
+        self.wrapped = wrapped
+        self.proOverrideEnabled = proOverrideEnabled
+    }
+
+    public func isProOverrideEnabled() -> Bool { proOverrideEnabled }
+
+    public func setProOverrideEnabled(_ enabled: Bool) {
+        proOverrideEnabled = enabled
+    }
+
+    public func state() async -> PurchaseState {
+        proOverrideEnabled ? .pro : await wrapped.state()
+    }
+
+    public func availableOffers() async -> [ProProductOffer] {
+        await wrapped.availableOffers()
+    }
+
+    public func beginExplicitProAction(_ action: ProAction) async -> PurchaseState {
+        proOverrideEnabled ? .pro : await wrapped.beginExplicitProAction(action)
+    }
+
+    public func purchase(_ product: ProProduct) async -> PurchaseState {
+        proOverrideEnabled ? .pro : await wrapped.purchase(product)
+    }
+
+    public func restorePurchases() async -> PurchaseState {
+        proOverrideEnabled ? .pro : await wrapped.restorePurchases()
+    }
+}
+#endif

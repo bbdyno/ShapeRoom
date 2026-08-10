@@ -493,9 +493,11 @@ public struct DefaultRouteCandidateScorer: RouteCandidateScoring {
         guard actualDistance.isFinite, actualDistance > 0 else { throw RoutePlanningIssue.invalidCandidate }
         let distanceFit = context.distancePreference.fit(for: actualDistance)
         let fidelity = normalizedShapeFidelity(actual: candidate.localPath.points, requested: request.shapeSpec.normalizedPath)
-        let pointCount = candidate.normalizedPath.strokes.reduce(0) { $0 + $1.points.count }
-        let complexity = min(1, Double(max(0, pointCount - 2)) / 2046)
-        let total = max(0.01, min(100, 100 * (0.70 * fidelity + 0.30 * distanceFit - 0.10 * complexity)))
+        // Requested detail is not a defect: a cat, fish, or user sketch needs its corners to
+        // remain visible. Complexity is reported separately, but it must not let distance hide a
+        // poor silhouette. Keep the public score primarily shape-driven.
+        let complexity = 0.0
+        let total = max(0.01, min(100, 100 * (0.85 * fidelity + 0.15 * distanceFit)))
         return try RouteScore(shapeFidelity: fidelity, distanceFit: distanceFit, complexityPenalty: complexity, total: total)
     }
 }
@@ -510,10 +512,9 @@ public struct DefaultRouteCandidateValidator: RouteCandidateValidating {
             return .unavailable(.invalidCandidate)
         }
         let score = try DefaultRouteCandidateScorer().score(candidate: candidate, request: request, context: context)
-        // A road-snapped route cannot reproduce free geometry exactly. Keep the safety boundary
-        // (every point still comes from MapKit walking directions), but accept a recognisable
-        // approximation and let scoring rank the strongest shape instead of rejecting them all.
-        guard score.shapeFidelity >= 0.42 else { return .unavailable(.invalidCandidate) }
+        // A route that a person cannot identify is not a ShapeRoom candidate. Distance fit cannot
+        // compensate for a broken silhouette.
+        guard score.shapeFidelity >= 0.60 else { return .unavailable(.invalidCandidate) }
         return .feasible(score)
     }
 }
@@ -525,7 +526,7 @@ public struct SyntheticRouteProvider: RouteProviding {
     public init(context: RoutePlanningContext) { self.context = context }
 
     public func generate(_ request: RouteGenerationRequest) async throws -> [RouteCandidate] {
-        let source = request.shapeSpec.normalizedPath.strokes.flatMap(\.points)
+        let source = routingShapePoints(for: request)
         guard source.count >= 2 else { throw RoutePlanningIssue.noCandidate }
         let arc = normalizedArcLength(source)
         guard arc.isFinite, arc > 0, abs(cos(context.anchor.latitude * .pi / 180)) > 0.000_001 else { throw RoutePlanningIssue.noCandidate }
@@ -533,8 +534,12 @@ public struct SyntheticRouteProvider: RouteProviding {
             let angle = (context.headingDegrees + Double(index) * 7) * .pi / 180
             let scale = context.targetDistanceMeters / arc
             let points = try source.map { point -> GeographicPoint in
-                let east = ((point.x - 0.5) * cos(angle) - (point.y - 0.5) * sin(angle)) * scale
-                let north = ((point.x - 0.5) * sin(angle) + (point.y - 0.5) * cos(angle)) * scale
+                let horizontal = point.x - 0.5
+                // SwiftUI canvas y grows downward while latitude grows northward. Inverting here
+                // keeps the route on the map visually consistent with the selected shape preview.
+                let vertical = 0.5 - point.y
+                let east = (horizontal * cos(angle) - vertical * sin(angle)) * scale
+                let north = (horizontal * sin(angle) + vertical * cos(angle)) * scale
                 return try GeographicPoint(
                     latitude: context.anchor.latitude + north / earthRadiusMeters * 180 / .pi,
                     longitude: context.anchor.longitude + east / (earthRadiusMeters * cos(context.anchor.latitude * .pi / 180)) * 180 / .pi
@@ -558,30 +563,22 @@ public struct DeterministicWalkingWaypointProjector: WalkingRouteWaypointProject
     public init() {}
 
     public func waypoints(for request: RouteGenerationRequest, context: RoutePlanningContext, candidateIndex: Int) throws -> [GeographicPoint] {
-        let source = request.shapeSpec.normalizedPath.strokes.flatMap(\.points)
+        let source = routingShapePoints(for: request)
         let arc = normalizedArcLength(source)
         guard source.count >= 2, arc > 0, abs(cos(context.anchor.latitude * .pi / 180)) > 0.000_001 else { throw RoutePlanningIssue.invalidContext }
         let angle = (context.headingDegrees + Double(candidateIndex) * 7) * .pi / 180
         let scale = context.targetDistanceMeters / arc
         let projected = try source.map { point -> GeographicPoint in
-            let east = ((point.x - 0.5) * cos(angle) - (point.y - 0.5) * sin(angle)) * scale
-            let north = ((point.x - 0.5) * sin(angle) + (point.y - 0.5) * cos(angle)) * scale
+            let horizontal = point.x - 0.5
+            let vertical = 0.5 - point.y
+            let east = (horizontal * cos(angle) - vertical * sin(angle)) * scale
+            let north = (horizontal * sin(angle) + vertical * cos(angle)) * scale
             return try GeographicPoint(
                 latitude: context.anchor.latitude + north / earthRadiusMeters * 180 / .pi,
                 longitude: context.anchor.longitude + east / (earthRadiusMeters * cos(context.anchor.latitude * .pi / 180)) * 180 / .pi
             )
         }
-        var waypoints = subsample(projected, maximumCount: 12)
-        if let first = waypoints.first, let last = waypoints.last, haversineDistance(first, last) > 3 {
-            waypoints.append(first)
-        }
-        return waypoints
-    }
-
-    private func subsample(_ points: [GeographicPoint], maximumCount: Int) -> [GeographicPoint] {
-        guard points.count > maximumCount else { return points }
-        let stride = Double(points.count - 1) / Double(maximumCount - 1)
-        return (0..<maximumCount).map { points[Int((Double($0) * stride).rounded())] }
+        return projected
     }
 }
 
@@ -640,17 +637,21 @@ public struct MapKitWalkingRouteLegProvider: WalkingRouteLegProviding {
 public struct MapKitRouteProvider: MapRoutePlanning {
     public let waypointProjector: any WalkingRouteWaypointProjecting
     public let legProvider: any WalkingRouteLegProviding
+    public let minimumShapeFidelity: Double
 
     public init(
         waypointProjector: any WalkingRouteWaypointProjecting = DeterministicWalkingWaypointProjector(),
-        legProvider: any WalkingRouteLegProviding = MapKitWalkingRouteLegProvider()
+        legProvider: any WalkingRouteLegProviding = MapKitWalkingRouteLegProvider(),
+        minimumShapeFidelity: Double = 0.60
     ) {
         self.waypointProjector = waypointProjector
         self.legProvider = legProvider
+        self.minimumShapeFidelity = min(1, max(0, minimumShapeFidelity))
     }
 
     public func generate(_ request: RouteGenerationRequest, context: RoutePlanningContext) async throws -> [RouteCandidate] {
         var candidates: [RouteCandidate] = []
+        var nearbyAlternatives: [RouteCandidate] = []
         var providerFailureCount = 0
         var attemptedPlanCount = 0
         let desiredCandidateCount = request.candidateLimit
@@ -696,9 +697,17 @@ public struct MapKitRouteProvider: MapRoutePlanning {
                         expectedDurationSeconds: Int((distance / 1.25).rounded()),
                         score: score.total
                     )
-                    if case .feasible = try DefaultRouteCandidateValidator().validate(candidate: candidate, request: request, context: context) {
+                    if context.distancePreference.contains(distance),
+                       score.shapeFidelity >= minimumShapeFidelity {
                         candidates.append(candidate)
                         break
+                    }
+                    // MapKit must follow the street graph, so a recognisable course can land just
+                    // outside the selected preset. Keep a bounded alternative instead of losing
+                    // the only usable road route; Create labels its actual distance before save.
+                    if context.distancePreference.containsNearbyAlternative(distance),
+                       score.shapeFidelity >= minimumShapeFidelity {
+                        nearbyAlternatives.append(candidate)
                     }
                     let adjustedDistance = projectedDistance * desiredDistance / distance
                     guard adjustedDistance.isFinite, (100...50_000).contains(adjustedDistance) else { break }
@@ -710,13 +719,32 @@ public struct MapKitRouteProvider: MapRoutePlanning {
                 if issue == .providerUnavailable { providerFailureCount += 1 }
             }
 
+            // A free/standard request promises one route. Continuing after an acceptable result
+            // only adds latency and makes Apple Maps throttling more likely.
+            if desiredCandidateCount == 1, !candidates.isEmpty {
+                break
+            }
             if candidates.count >= desiredCandidateCount,
-               candidates.max(by: { $0.score < $1.score })?.score ?? 0 >= 72 {
+               candidates.max(by: { $0.score < $1.score })?.score ?? 0 >= 78 {
+                break
+            }
+            if candidates.isEmpty, !nearbyAlternatives.isEmpty, trialIndex >= 1 {
                 break
             }
         }
 
         guard !candidates.isEmpty else {
+            if !nearbyAlternatives.isEmpty {
+                return Array(
+                    nearbyAlternatives
+                        .sorted { lhs, rhs in
+                            lhs.score == rhs.score
+                                ? lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+                                : lhs.score > rhs.score
+                        }
+                        .prefix(desiredCandidateCount)
+                )
+            }
             if providerFailureCount == attemptedPlanCount { throw RoutePlanningIssue.providerUnavailable }
             throw RoutePlanningIssue.noCandidate
         }
@@ -748,6 +776,13 @@ public struct MapKitRouteProvider: MapRoutePlanning {
             else { points.append(contentsOf: leg.points.dropFirst()) }
         }
         return points.count >= 2 ? points : nil
+    }
+}
+
+private extension RouteDistancePreference {
+    func containsNearbyAlternative(_ distanceMeters: Double) -> Bool {
+        guard distanceMeters.isFinite else { return false }
+        return (minimumDistanceMeters / 1.5...maximumDistanceMeters * 1.5).contains(distanceMeters)
     }
 }
 
@@ -871,6 +906,69 @@ private func normalizedArcLength(_ points: [NormalizedPoint]) -> Double {
     return result
 }
 
+/// Produces a bounded drawing path without throwing away the corners that make a shape
+/// recognizable. Stroke order is preserved because it is part of the user's drawing intent;
+/// MapKit supplies the walkable connector between consecutive strokes.
+private func routingShapePoints(for request: RouteGenerationRequest) -> [NormalizedPoint] {
+    let strokes = request.shapeSpec.normalizedPath.strokes
+    let maximumCount = max(request.mode == .enhanced ? 32 : 18, strokes.count * 2)
+    let sourceCount = strokes.reduce(0) { $0 + $1.points.count }
+
+    // Intermediate points on a straight template edge add no silhouette information, but every
+    // one creates another network request and another chance for MKDirections to reject a leg.
+    // Keep all authored vertices when they already fit the bounded budget; only complex sketches
+    // need curvature-preserving reduction.
+    guard sourceCount > maximumCount else { return strokes.flatMap(\.points) }
+
+    let minimumPerStroke = 2
+    let reserved = min(maximumCount, strokes.count * minimumPerStroke)
+    let remaining = max(0, maximumCount - reserved)
+    let lengths = strokes.map { normalizedArcLength($0.points) }
+    let totalLength = lengths.reduce(0, +)
+    var allocations = strokes.indices.map { index in
+        let proportional = totalLength > 0 ? Int((Double(remaining) * lengths[index] / totalLength).rounded(.down)) : 0
+        return min(strokes[index].points.count, minimumPerStroke + proportional)
+    }
+    var unallocated = maximumCount - allocations.reduce(0, +)
+    while unallocated > 0 {
+        guard let index = allocations.indices.first(where: { allocations[$0] < strokes[$0].points.count }) else { break }
+        allocations[index] += 1
+        unallocated -= 1
+    }
+
+    return zip(strokes, allocations).flatMap { stroke, count in
+        curvaturePreservingSamples(stroke.points, count: count)
+    }
+}
+
+private func curvaturePreservingSamples(_ points: [NormalizedPoint], count: Int) -> [NormalizedPoint] {
+    guard points.count > count, count >= 2 else { return points }
+    var selected: Set<Int> = [0, points.count - 1]
+    var rankedCorners: [(index: Int, turn: Double)] = []
+    for index in 1..<(points.count - 1) {
+        let previous = points[index - 1]
+        let current = points[index]
+        let next = points[index + 1]
+        let incoming = atan2(current.y - previous.y, current.x - previous.x)
+        let outgoing = atan2(next.y - current.y, next.x - current.x)
+        let angleDelta = outgoing - incoming
+        let turn = abs(atan2(sin(angleDelta), cos(angleDelta)))
+        rankedCorners.append((index: index, turn: turn))
+    }
+    rankedCorners.sort { lhs, rhs in
+        lhs.turn == rhs.turn ? lhs.index < rhs.index : lhs.turn > rhs.turn
+    }
+    for corner in rankedCorners.prefix(max(0, count - 2)) { selected.insert(corner.index) }
+
+    if selected.count < count {
+        let stride = Double(points.count - 1) / Double(count - 1)
+        for sample in 0..<count where selected.count < count {
+            selected.insert(Int((Double(sample) * stride).rounded()))
+        }
+    }
+    return selected.sorted().map { points[$0] }
+}
+
 private func haversineLength(_ points: [GeographicPoint]) -> Double {
     zip(points, points.dropFirst()).reduce(0) { partial, pair in
         let latitudeDelta = (pair.1.latitude - pair.0.latitude) * .pi / 180
@@ -884,15 +982,27 @@ private func haversineLength(_ points: [GeographicPoint]) -> Double {
 private func normalizedShapeFidelity(actual: [GeographicPoint], requested: NormalizedPath) -> Double {
     let requestedPoints = requested.strokes.flatMap(\.points)
     guard actual.count >= 2, requestedPoints.count >= 2 else { return 0 }
-    let normalizedActual = normalize(actual.map { ($0.longitude, $0.latitude) })
+    // Longitude grows right, but latitude grows up while the normalized drawing canvas grows
+    // down. Longitude degrees also shrink with latitude, so compare in a local metric projection
+    // instead of distorting every non-equatorial route.
+    let referenceLatitude = actual.reduce(0.0) { $0 + $1.latitude } / Double(actual.count)
+    let longitudeScale = cos(referenceLatitude * .pi / 180)
+    let normalizedActual = normalize(actual.map { ($0.longitude * longitudeScale, -$0.latitude) })
     let normalizedRequested = normalize(requestedPoints.map { ($0.x, $0.y) })
-    let count = 32
-    let actualSamples = resample(normalizedActual, count: count)
-    let requestedSamples = resample(normalizedRequested, count: count)
-    let averageDistance = zip(actualSamples, requestedSamples).reduce(0.0) { partial, pair in
-        partial + hypot(pair.0.0 - pair.1.0, pair.0.1 - pair.1.1)
-    } / Double(count)
-    return max(0, min(1, 1 - averageDistance / sqrt(2)))
+    let count = 64
+    let actualSamples = resampleByArcLength(normalizedActual, count: count)
+    let requestedSamples = resampleByArcLength(normalizedRequested, count: count)
+    let closed = endpointDistance(normalizedRequested) < 0.08
+    let shifts = closed ? Array(0..<count) : [0]
+    var bestError = Double.greatestFiniteMagnitude
+    for reversed in [false, true] {
+        let oriented = reversed ? Array(actualSamples.reversed()) : actualSamples
+        for shift in shifts {
+            let shifted = Array(oriented[shift...]) + Array(oriented[..<shift])
+            bestError = min(bestError, procrustesError(shifted, requestedSamples))
+        }
+    }
+    return max(0, min(1, 1 - bestError / 0.55))
 }
 
 private func normalize(_ points: [(Double, Double)]) -> [(Double, Double)] {
@@ -903,14 +1013,65 @@ private func normalize(_ points: [(Double, Double)]) -> [(Double, Double)] {
     return points.map { (($0.0 - minX) / extent, ($0.1 - minY) / extent) }
 }
 
-private func resample(_ points: [(Double, Double)], count: Int) -> [(Double, Double)] {
+private func resampleByArcLength(_ points: [(Double, Double)], count: Int) -> [(Double, Double)] {
     guard points.count > 1, count > 1 else { return points }
+    let lengths = zip(points, points.dropFirst()).map { hypot($1.0 - $0.0, $1.1 - $0.1) }
+    let total = lengths.reduce(0, +)
+    guard total > 0 else { return Array(repeating: points[0], count: count) }
     return (0..<count).map { sample in
-        let position = Double(sample) * Double(points.count - 1) / Double(count - 1)
-        let lower = Int(position.rounded(.down)), upper = min(points.count - 1, lower + 1)
-        let fraction = position - Double(lower)
-        return (points[lower].0 + (points[upper].0 - points[lower].0) * fraction, points[lower].1 + (points[upper].1 - points[lower].1) * fraction)
+        let target = total * Double(sample) / Double(count - 1)
+        var accumulated = 0.0
+        for (index, length) in lengths.enumerated() {
+            if accumulated + length >= target || index == lengths.indices.last {
+                let fraction = length > 0 ? (target - accumulated) / length : 0
+                return (
+                    points[index].0 + (points[index + 1].0 - points[index].0) * fraction,
+                    points[index].1 + (points[index + 1].1 - points[index].1) * fraction
+                )
+            }
+            accumulated += length
+        }
+        return points.last!
     }
+}
+
+private func endpointDistance(_ points: [(Double, Double)]) -> Double {
+    guard let first = points.first, let last = points.last else { return .infinity }
+    return hypot(last.0 - first.0, last.1 - first.1)
+}
+
+/// Rotation- and scale-tolerant ordered silhouette error. Rotation is a route-placement choice,
+/// not a different shape, so the comparison aligns both paths before measuring them.
+private func procrustesError(_ actual: [(Double, Double)], _ requested: [(Double, Double)]) -> Double {
+    guard actual.count == requested.count, !actual.isEmpty else { return .infinity }
+    let actualCenter = (
+        actual.reduce(0.0) { $0 + $1.0 } / Double(actual.count),
+        actual.reduce(0.0) { $0 + $1.1 } / Double(actual.count)
+    )
+    let requestedCenter = (
+        requested.reduce(0.0) { $0 + $1.0 } / Double(requested.count),
+        requested.reduce(0.0) { $0 + $1.1 } / Double(requested.count)
+    )
+    let centeredActual = actual.map { ($0.0 - actualCenter.0, $0.1 - actualCenter.1) }
+    let centeredRequested = requested.map { ($0.0 - requestedCenter.0, $0.1 - requestedCenter.1) }
+    let actualNorm = sqrt(centeredActual.reduce(0.0) { $0 + $1.0 * $1.0 + $1.1 * $1.1 })
+    let requestedNorm = sqrt(centeredRequested.reduce(0.0) { $0 + $1.0 * $1.0 + $1.1 * $1.1 })
+    guard actualNorm > 0, requestedNorm > 0 else { return .infinity }
+    let unitActual = centeredActual.map { ($0.0 / actualNorm, $0.1 / actualNorm) }
+    let unitRequested = centeredRequested.map { ($0.0 / requestedNorm, $0.1 / requestedNorm) }
+    let dot = zip(unitActual, unitRequested).reduce(0.0) { $0 + $1.0.0 * $1.1.0 + $1.0.1 * $1.1.1 }
+    let cross = zip(unitActual, unitRequested).reduce(0.0) { $0 + $1.0.0 * $1.1.1 - $1.0.1 * $1.1.0 }
+    let angle = atan2(cross, dot)
+    let cosine = cos(angle)
+    let sine = sin(angle)
+    let squared = zip(unitActual, unitRequested).reduce(0.0) { partial, pair in
+        let rotated = (
+            pair.0.0 * cosine - pair.0.1 * sine,
+            pair.0.0 * sine + pair.0.1 * cosine
+        )
+        return partial + pow(rotated.0 - pair.1.0, 2) + pow(rotated.1 - pair.1.1, 2)
+    }
+    return sqrt(squared)
 }
 
 private func haversineDistance(_ lhs: GeographicPoint, _ rhs: GeographicPoint) -> Double {

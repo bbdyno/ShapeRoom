@@ -128,8 +128,8 @@ public struct DefaultShapeTemplateProvider: ShapeTemplateProviding {
         switch template {
         case .heart: return [(0.50,0.88),(0.10,0.44),(0.22,0.16),(0.50,0.28),(0.78,0.16),(0.90,0.44),(0.50,0.88)]
         case .star: return [(0.50,0.06),(0.61,0.36),(0.94,0.36),(0.67,0.56),(0.78,0.90),(0.50,0.70),(0.22,0.90),(0.33,0.56),(0.06,0.36),(0.39,0.36),(0.50,0.06)]
-        case .dog: return [(0.12,0.64),(0.23,0.37),(0.36,0.45),(0.46,0.26),(0.57,0.45),(0.78,0.40),(0.90,0.60),(0.74,0.71),(0.62,0.87),(0.43,0.78),(0.24,0.84),(0.12,0.64)]
-        case .cat: return [(0.14,0.71),(0.17,0.22),(0.37,0.40),(0.50,0.11),(0.63,0.40),(0.83,0.22),(0.86,0.71),(0.66,0.91),(0.34,0.91),(0.14,0.71)]
+        case .dog: return [(0.50,0.92),(0.28,0.84),(0.18,0.68),(0.08,0.62),(0.14,0.24),(0.35,0.40),(0.50,0.30),(0.65,0.40),(0.86,0.24),(0.92,0.62),(0.82,0.68),(0.72,0.84),(0.50,0.92)]
+        case .cat: return [(0.50,0.92),(0.24,0.84),(0.12,0.64),(0.16,0.18),(0.37,0.38),(0.50,0.31),(0.63,0.38),(0.84,0.18),(0.88,0.64),(0.76,0.84),(0.50,0.92)]
         case .lightning: return [(0.60,0.06),(0.18,0.55),(0.48,0.55),(0.38,0.94),(0.84,0.40),(0.56,0.40),(0.60,0.06)]
         case .crown: return [(0.10,0.82),(0.10,0.26),(0.33,0.58),(0.50,0.12),(0.67,0.58),(0.90,0.26),(0.90,0.82),(0.10,0.82)]
         case .fish: return [(0.10,0.50),(0.30,0.25),(0.67,0.25),(0.88,0.08),(0.82,0.50),(0.88,0.92),(0.67,0.75),(0.30,0.75),(0.10,0.50)]
@@ -252,7 +252,18 @@ public struct DeterministicShapeIntentInterpreter: ShapeIntentInterpreting {
     public func interpretLocally(text: String) async throws -> ShapeIntent { try intent(from: text) }
     fileprivate func intent(from text: String) throws -> ShapeIntent {
         let normalized = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-        let templates: [(ShapeTemplate, [String])] = [(.heart, ["heart", "love"]), (.star, ["star"]), (.dog, ["dog"]), (.cat, ["cat"]), (.lightning, ["lightning", "bolt"]), (.crown, ["crown"]), (.fish, ["fish"])]
+        if normalized.trimmingCharacters(in: .whitespacesAndNewlines) == "개" {
+            return try ShapeIntent(suggestedTemplate: .dog, confidence: 1)
+        }
+        let templates: [(ShapeTemplate, [String])] = [
+            (.heart, ["heart", "love", "하트", "사랑"]),
+            (.star, ["star", "별"]),
+            (.dog, ["dog", "puppy", "강아지"]),
+            (.cat, ["cat", "kitten", "고양이"]),
+            (.lightning, ["lightning", "bolt", "번개"]),
+            (.crown, ["crown", "왕관"]),
+            (.fish, ["fish", "물고기"]),
+        ]
         if let match = templates.first(where: { template in template.1.contains(where: normalized.localizedCaseInsensitiveContains) }) {
             return try ShapeIntent(suggestedTemplate: match.0, confidence: 1)
         }

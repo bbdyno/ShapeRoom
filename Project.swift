@@ -20,7 +20,7 @@ let modules: [(name: String, dependencies: [TargetDependency])] = [
     ("MemberData", []),
     ("FeatureOnboarding", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "MemberData")]),
     ("FeatureAccount", [.target(name: "MemberData"), .target(name: "DesignSystem")]),
-    ("FeatureCreate", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "ShapeIntelligence"), .target(name: "RouteCore"), .target(name: "PurchaseKit"), .target(name: "ShareKit")]),
+    ("FeatureCreate", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "ShapeIntelligence"), .target(name: "RouteCore"), .target(name: "PurchaseKit"), .target(name: "ShareKit"), .target(name: "WorkoutFileImportKit")]),
     ("FeatureRun", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RouteCore"), .target(name: "WorkoutImportKit"), .target(name: "CompletionMatchingKit"), .target(name: "RouteGuidanceKit"), .target(name: "WorkoutFileImportKit"), .target(name: "PublishedResultKit"), .target(name: "PrivacyKit"), .target(name: "ShareKit"), .target(name: "RoomData")]),
     ("FeatureRooms", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RoomData"), .target(name: "PublishedResultKit"), .target(name: "PurchaseKit"), .target(name: "ShareKit")]),
     ("FeatureResult", [.target(name: "AppCore"), .target(name: "DesignSystem"), .target(name: "Domain"), .target(name: "RoomData"), .target(name: "CompletionMatchingKit"), .target(name: "PublishedResultKit"), .target(name: "PurchaseKit"), .target(name: "ShareKit"), .target(name: "AfterpaceBridge")]),
@@ -88,8 +88,9 @@ let appTarget = Target.target(
         .target(name: "FeatureResult"), .target(name: "FeaturePaywall"),
         .target(name: "FeatureProfile"), .target(name: "CloudData"),
         .target(name: "RoomData"), .target(name: "PublishedResultKit"),
-        .target(name: "Domain"), .target(name: "DesignSystem"),
-        .target(name: "MemberData")
+        .target(name: "AppCore"), .target(name: "Domain"),
+        .target(name: "DesignSystem"), .target(name: "MemberData"),
+        .target(name: "PurchaseKit"), .target(name: "RouteCore")
     ],
     settings: .settings(
         base: [

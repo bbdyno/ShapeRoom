@@ -134,12 +134,14 @@ public actor StoreKitPurchaseProvider: PurchaseProviding {
     }
 
     public func state() async -> PurchaseState {
+        await repository.startTransactionObservation()
         let snapshot = await repository.refresh()
         return snapshot.legacyPurchaseState
     }
 
     public func availableOffers() async -> [ProProductOffer] {
-        await repository.loadProducts().compactMap { offer in
+        await repository.startTransactionObservation()
+        return await repository.loadProducts().compactMap { offer in
             let product: ProProduct? = switch offer.kind {
             case .monthly: .monthly
             case .yearly: .annual
