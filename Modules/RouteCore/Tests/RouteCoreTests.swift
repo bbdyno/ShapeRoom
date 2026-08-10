@@ -279,6 +279,55 @@ final class RouteCoreTests: XCTestCase {
         }
     }
 
+    func testCoarsePolygonIsNotMislabelledAsAHeart() async throws {
+        let fixture = try await DemoRouteFixture.heart()
+        let anchor = fixture.planningContext.anchor
+        let polygon = [
+            (0.20, 0.20),
+            (0.78, 0.22),
+            (0.82, 0.68),
+            (0.58, 0.86),
+            (0.28, 0.78),
+            (0.14, 0.44),
+            (0.20, 0.20),
+        ]
+        let points = try polygon.map { x, y in
+            try GeographicPoint(
+                latitude: anchor.latitude + (0.5 - y) * 0.01,
+                longitude: anchor.longitude + (x - 0.5) * 0.01
+            )
+        }
+        let candidate = try RouteCandidate(
+            id: RouteID(),
+            normalizedPath: fixture.shapeSpec.normalizedPath,
+            localPath: LocalRoutePath(points: points),
+            estimatedDistanceMeters: fixture.planningContext.targetDistanceMeters,
+            score: 1
+        )
+        let broadContext = try RoutePlanningContext(
+            anchor: anchor,
+            distancePreference: RouteDistancePreference(
+                minimumDistanceMeters: 100,
+                maximumDistanceMeters: 50_000,
+                preferredDistanceMeters: 1_000
+            )
+        )
+        let score = try DefaultRouteCandidateScorer().score(
+            candidate: candidate,
+            request: fixture.request,
+            context: broadContext
+        )
+        XCTAssertLessThan(score.shapeFidelity, 0.75)
+
+        guard case .unavailable(.invalidCandidate) = try DefaultRouteCandidateValidator().validate(
+            candidate: candidate,
+            request: fixture.request,
+            context: broadContext
+        ) else {
+            return XCTFail("a coarse polygon must not be presented as a recognisable heart")
+        }
+    }
+
     func testLocalRouteProjectRepositoryPersistsAtomicallyAndIsIdempotent() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("RouteCoreTests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }

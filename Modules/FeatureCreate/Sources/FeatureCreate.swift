@@ -82,6 +82,7 @@ public final class CreateViewModel {
     private let locationAnchorProvider: any RouteLocationAnchoring
     private let plannedRouteImporter: any PlannedRouteFileImporting
     private var sketchStrokes: [SketchStrokeInput] = []
+    private var generationAttempt = 0
     public private(set) var importedPlannedRoute = false
 
     public init(
@@ -272,6 +273,13 @@ public final class CreateViewModel {
 
     public func generateLocalPreview(proGranted: Bool = false) async {
         guard state != .generating, !isSaving else { return }
+        let headingDegrees = Double(generationAttempt % 8) * 45
+        generationAttempt += 1
+        candidates = []
+        selectedCandidate = nil
+        persistedProject = nil
+        preparedShapeSpec = nil
+        importedPlannedRoute = false
         state = .generating
         message = nil
         do {
@@ -282,7 +290,8 @@ public final class CreateViewModel {
             let request = try RouteGenerationRequest(shapeSpec: shape, mode: selectedMode, candidateLimit: candidateLimit)
             let context = try RoutePlanningContext(
                 anchor: try await routeAnchor(),
-                distancePreference: routeDistancePreference
+                distancePreference: routeDistancePreference,
+                headingDegrees: headingDegrees
             )
             let values = try await routePlanner.generate(request, context: context)
             candidates = values
@@ -309,7 +318,7 @@ public final class CreateViewModel {
             state = .noCandidate
             message = issue == .providerUnavailable
                 ? "Apple Maps walking directions are unavailable right now. Check your connection and try again."
-                : "No recognisable road shape was found after checking nearby rotations. Move the map or try a longer distance."
+                : "No road route was close enough to the selected shape. Move the map or try a longer distance."
         } catch {
             candidates = []
             state = .noCandidate
@@ -320,6 +329,17 @@ public final class CreateViewModel {
     public func select(_ candidate: RouteCandidate) {
         selectedCandidate = candidate
         state = .selected
+    }
+
+    /// Clears the saved preview while retaining the person's shape, distance, and location choices.
+    /// The next generation rotates the road search so it does not simply repeat the first attempt.
+    public func prepareForNextRoute() {
+        guard state == .selected, persistedProject != nil else { return }
+        if selectedInput == .routeFile {
+            selectedInput = .template
+        }
+        resetPreview(resetGenerationSequence: false)
+        message = "Ready to create another route with the same settings."
     }
 
     /// The local project write precedes the idempotent quota event. A quota failure never deletes
@@ -424,12 +444,20 @@ public final class CreateViewModel {
     }
 
     private func invalidatePreview() {
+        resetPreview(resetGenerationSequence: true)
+    }
+
+    private func resetPreview(resetGenerationSequence: Bool) {
         candidates = []
         selectedCandidate = nil
         persistedProject = nil
         preparedShapeSpec = nil
         importedPlannedRoute = false
         state = .draft
+        message = nil
+        if resetGenerationSequence {
+            generationAttempt = 0
+        }
     }
 }
 
@@ -450,6 +478,7 @@ public struct CreateHomeView: View {
     @State private var showsPlannedRouteImporter = false
     @State private var sketchStrokes: [CreateSketchStroke] = []
     @State private var purchaseState: PurchaseState = .free
+    @State private var mapViewportSize = CGSize(width: 390, height: 360)
 
     private let onRequestPro: () -> Void
     private let onProjectReady: (RouteProject) -> Void
@@ -474,74 +503,58 @@ public struct CreateHomeView: View {
     }
 
     public var body: some View {
-        ZStack {
-            MapFirstCanvas(
+        VStack(spacing: SRTokens.spacing(.three)) {
+            MapFirstPlanningArea(
                 cameraPosition: $cameraPosition,
+                searchQuery: $searchQuery,
                 locationSource: model.locationSource,
                 pinCoordinate: coordinate(for: model.droppedPinAnchor),
                 candidates: model.candidates,
                 selectedCandidateID: model.selectedCandidate?.id,
+                isSearching: model.isSearching,
+                isLocating: model.isLocating,
+                isGenerating: model.state == .generating,
                 mapCenterChanged: model.updateMapCenter,
-                pinDropped: model.dropPin
+                pinDropped: model.dropPin,
+                search: search,
+                currentLocation: useCurrentLocation,
+                useMapCenter: model.useMapCenter,
+                dropPin: model.beginPinPlacement,
+                viewportChanged: { mapViewportSize = $0 }
             )
-            .ignoresSafeArea(edges: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
 
-            VStack(spacing: SRTokens.spacing(.three)) {
-                if model.candidates.isEmpty {
-                    MapFirstSearchBar(query: $searchQuery, isLoading: model.isSearching, search: search)
-                }
-                Spacer(minLength: SRTokens.spacing(.twelve))
-                if model.candidates.isEmpty {
-                    MapFirstSourceStatus(source: model.locationSource, hasPin: model.droppedPinAnchor != nil)
-                }
-                MapFirstComposer(
-                    selectedInput: model.selectedInput,
-                    selectedTemplate: model.selectedTemplate,
-                    distanceSelection: model.distanceSelection,
-                    distanceMeters: model.distanceMeters,
-                    minimumDistanceMeters: model.minimumDistanceMeters,
-                    maximumDistanceMeters: model.maximumDistanceMeters,
-                    state: model.state,
-                    candidate: model.selectedCandidate,
-                    candidates: model.candidates,
-                    message: model.message,
-                    isSaving: model.isSaving,
-                    isImportedPlannedRoute: model.importedPlannedRoute,
-                    change: { isEditorExpanded = true },
-                    importRoute: { showsPlannedRouteImporter = true },
-                    selectCandidate: model.select,
-                    generate: generate,
-                    save: save
-                )
-            }
-            .padding(.horizontal, SRTokens.spacing(.three))
-            .padding(.top, SRTokens.spacing(.two))
-            .padding(.bottom, SRTokens.spacing(.three))
-
-            if model.candidates.isEmpty {
-                MapFirstToolRail(
-                    selectedSource: model.locationSource,
-                    isLocating: model.isLocating,
-                    currentLocation: useCurrentLocation,
-                    mapCenter: model.useMapCenter,
-                    dropPin: model.beginPinPlacement
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(.top, SRTokens.spacing(.twelve) + SRTokens.spacing(.ten))
-                .padding(.trailing, SRTokens.spacing(.three))
-            }
-
-            if showsLocationPrimer {
-                MapFirstLocationPrimer(
-                    continueAction: locateAfterPrimer,
-                    cancelAction: { showsLocationPrimer = false }
-                )
-            }
+            MapFirstComposer(
+                selectedInput: model.selectedInput,
+                selectedTemplate: model.selectedTemplate,
+                distanceSelection: model.distanceSelection,
+                distanceMeters: model.distanceMeters,
+                minimumDistanceMeters: model.minimumDistanceMeters,
+                maximumDistanceMeters: model.maximumDistanceMeters,
+                state: model.state,
+                candidate: model.selectedCandidate,
+                candidates: model.candidates,
+                message: model.message,
+                isSaving: model.isSaving,
+                isImportedPlannedRoute: model.importedPlannedRoute,
+                change: { isEditorExpanded = true },
+                importRoute: { showsPlannedRouteImporter = true },
+                selectCandidate: model.select,
+                generate: generate,
+                regenerate: generate,
+                save: save
+            )
         }
+        .padding(.horizontal, SRTokens.spacing(.three))
+        .padding(.top, SRTokens.spacing(.two))
+        .safeAreaPadding(.bottom, SRTokens.spacing(.three))
         .background(SRTokens.color(.backgroundCanvas, scheme: colorScheme))
         .onChange(of: model.candidates) { _, candidates in
-            guard let region = Self.region(fitting: candidates.flatMap(\.localPath.points)) else { return }
-            cameraPosition = .region(region)
+            updateRouteCamera(candidates)
+        }
+        .onChange(of: mapViewportSize) {
+            updateRouteCamera(model.candidates)
         }
         .task(id: entitlementRefreshRevision) {
             purchaseState = await purchaseProvider.state()
@@ -592,6 +605,14 @@ public struct CreateHomeView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .overlay {
+            if showsLocationPrimer {
+                MapFirstLocationPrimer(
+                    continueAction: locateAfterPrimer,
+                    cancelAction: { showsLocationPrimer = false }
+                )
+            }
+        }
     }
 
     private func search() {
@@ -626,6 +647,7 @@ public struct CreateHomeView: View {
     private func save() {
         Task {
             if let project = await model.persistSelectedProject(purchaseState: purchaseState) {
+                model.prepareForNextRoute()
                 onProjectReady(project)
             }
         }
@@ -652,28 +674,148 @@ public struct CreateHomeView: View {
         anchor.map { CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
     }
 
-    private static func region(fitting points: [GeographicPoint]) -> MKCoordinateRegion? {
-        guard !points.isEmpty else { return nil }
+    private func updateRouteCamera(_ candidates: [RouteCandidate]) {
+        guard let region = CreateMapViewport.region(
+            fitting: candidates.flatMap(\.localPath.points),
+            viewportSize: mapViewportSize
+        ) else { return }
+        cameraPosition = .region(region)
+    }
+}
+
+enum CreateMapViewport {
+    static func region(
+        fitting points: [GeographicPoint],
+        viewportSize: CGSize
+    ) -> MKCoordinateRegion? {
+        guard !points.isEmpty, viewportSize.width > 0, viewportSize.height > 0 else { return nil }
         let latitudes = points.map(\.latitude)
         let longitudes = points.map(\.longitude)
         guard let minimumLatitude = latitudes.min(), let maximumLatitude = latitudes.max(),
               let minimumLongitude = longitudes.min(), let maximumLongitude = longitudes.max() else {
             return nil
         }
-        let latitudeSpan = max(0.012, (maximumLatitude - minimumLatitude) * 2.2)
-        let longitudeSpan = max(0.008, (maximumLongitude - minimumLongitude) * 1.7)
+
+        let centerLatitude = (minimumLatitude + maximumLatitude) / 2
+        let centerLongitude = (minimumLongitude + maximumLongitude) / 2
+        let longitudeScale = max(0.2, abs(cos(centerLatitude * .pi / 180)))
+        let viewportAspect = min(3, max(0.5, viewportSize.width / viewportSize.height))
+        let padding = 1.35
+        var latitudeDelta = max(0.006, (maximumLatitude - minimumLatitude) * padding)
+        var longitudeDelta = max(0.006 / longitudeScale, (maximumLongitude - minimumLongitude) * padding)
+
+        let geographicAspect = longitudeDelta * longitudeScale / latitudeDelta
+        if geographicAspect < viewportAspect {
+            longitudeDelta = latitudeDelta * viewportAspect / longitudeScale
+        } else {
+            latitudeDelta = longitudeDelta * longitudeScale / viewportAspect
+        }
+
         return MKCoordinateRegion(
-            center: CLLocationCoordinate2D(
-                // The review card occupies the lower half of the display. Shift the camera south
-                // so the complete route sits in the unobscured upper map instead of under it.
-                latitude: (minimumLatitude + maximumLatitude) / 2 - latitudeSpan * 0.18,
-                longitude: (minimumLongitude + maximumLongitude) / 2
-            ),
+            center: CLLocationCoordinate2D(latitude: centerLatitude, longitude: centerLongitude),
             span: MKCoordinateSpan(
-                latitudeDelta: latitudeSpan,
-                longitudeDelta: longitudeSpan
+                latitudeDelta: min(180, latitudeDelta),
+                longitudeDelta: min(360, longitudeDelta)
             )
         )
+    }
+}
+
+private struct MapFirstPlanningArea: View {
+    @Binding var cameraPosition: MapCameraPosition
+    @Binding var searchQuery: String
+    let locationSource: CreateLocationSource
+    let pinCoordinate: CLLocationCoordinate2D?
+    let candidates: [RouteCandidate]
+    let selectedCandidateID: RouteID?
+    let isSearching: Bool
+    let isLocating: Bool
+    let isGenerating: Bool
+    let mapCenterChanged: (CLLocationCoordinate2D) -> Void
+    let pinDropped: (CLLocationCoordinate2D) -> Void
+    let search: () -> Void
+    let currentLocation: () -> Void
+    let useMapCenter: () -> Void
+    let dropPin: () -> Void
+    let viewportChanged: (CGSize) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            MapFirstCanvas(
+                cameraPosition: $cameraPosition,
+                locationSource: locationSource,
+                pinCoordinate: pinCoordinate,
+                candidates: candidates,
+                selectedCandidateID: selectedCandidateID,
+                mapCenterChanged: mapCenterChanged,
+                pinDropped: pinDropped
+            )
+
+            if candidates.isEmpty && !isGenerating {
+                VStack(spacing: SRTokens.spacing(.three)) {
+                    MapFirstSearchBar(query: $searchQuery, isLoading: isSearching, search: search)
+                    Spacer(minLength: SRTokens.spacing(.twelve))
+                    MapFirstSourceStatus(source: locationSource, hasPin: pinCoordinate != nil)
+                }
+                .padding(SRTokens.spacing(.three))
+
+                MapFirstToolRail(
+                    selectedSource: locationSource,
+                    isLocating: isLocating,
+                    currentLocation: currentLocation,
+                    mapCenter: useMapCenter,
+                    dropPin: dropPin
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(.top, SRTokens.spacing(.twelve) + SRTokens.spacing(.ten))
+                .padding(.trailing, SRTokens.spacing(.three))
+            }
+
+            if isGenerating {
+                MapFirstGenerationOverlay()
+            }
+        }
+        .frame(minHeight: 240)
+        .clipShape(RoundedRectangle(cornerRadius: SRTokens.radius(.sheet), style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: SRTokens.radius(.sheet), style: .continuous)
+                .stroke(SRTokens.color(.borderSubtle, scheme: colorScheme), lineWidth: 1)
+        }
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { size in
+            viewportChanged(size)
+        }
+    }
+}
+
+private struct MapFirstGenerationOverlay: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            SRTokens.color(.scrim, scheme: colorScheme)
+                .opacity(0.28)
+
+            SRSurfaceChrome(cornerRadius: .sheet) {
+                VStack(spacing: SRTokens.spacing(.three)) {
+                    ProgressView()
+                        .controlSize(.large)
+                    Text("Generating your road route")
+                        .font(SRTokens.font(.bodyEmphasis))
+                    Text("Checking nearby walking roads and comparing the full shape.")
+                        .font(SRTokens.font(.caption))
+                        .multilineTextAlignment(.center)
+                }
+                .padding(SRTokens.spacing(.five))
+            }
+            .padding(SRTokens.spacing(.five))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Generating route")
+        .accessibilityValue("In progress")
+        .accessibilityIdentifier("create.generation-progress")
     }
 }
 
@@ -710,7 +852,9 @@ private struct MapFirstCanvas: View {
                 }
             }
             .mapStyle(.standard(elevation: .realistic, emphasis: .muted))
-            .mapControlVisibility(.visible)
+            .mapControls {
+                MapScaleView()
+            }
             .onTapGesture { point in
                 guard locationSource == .pin,
                       let coordinate = proxy.convert(point, from: .local) else { return }
@@ -741,7 +885,7 @@ private struct MapFirstSearchBar: View {
         SRSurfaceChrome(cornerRadius: .control) {
             HStack(spacing: SRTokens.spacing(.two)) {
                 SRIcon(.routeMap, accessibility: .decorative)
-                TextField("Search a park, area, or address", text: $query)
+                TextField("Search a place or address", text: $query)
                     .textFieldStyle(.plain)
                     .font(SRTokens.font(.body))
                     .submitLabel(.search)
@@ -900,6 +1044,7 @@ private struct MapFirstComposer: View {
     let importRoute: () -> Void
     let selectCandidate: (RouteCandidate) -> Void
     let generate: () -> Void
+    let regenerate: () -> Void
     let save: () -> Void
 
     var body: some View {
@@ -912,6 +1057,7 @@ private struct MapFirstComposer: View {
                     distanceMeters: distanceMeters,
                     minimumDistanceMeters: minimumDistanceMeters,
                     maximumDistanceMeters: maximumDistanceMeters,
+                    isDisabled: isBusy,
                     change: change
                 )
 
@@ -930,7 +1076,8 @@ private struct MapFirstComposer: View {
                 if let message {
                     Text(message)
                         .font(SRTokens.font(.caption))
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("create.message")
                 }
 
@@ -943,11 +1090,21 @@ private struct MapFirstComposer: View {
                 )
                 .accessibilityIdentifier(candidate == nil ? "create.generate" : "create.save")
 
-                if candidate == nil {
+                if candidate != nil {
+                    SRButton(
+                        title: "Generate another route",
+                        icon: .retry,
+                        style: .secondary,
+                        isDisabled: isBusy,
+                        action: regenerate
+                    )
+                    .accessibilityIdentifier("create.regenerate")
+                } else {
                     SRButton(
                         title: "Import GPX / TCX route",
                         icon: .routeMap,
                         style: .secondary,
+                        isDisabled: isBusy,
                         action: importRoute
                     )
                     .accessibilityIdentifier("create.import.planned-route")
@@ -969,6 +1126,10 @@ private struct MapFirstComposer: View {
         if candidate != nil { return "Save this route" }
         return "Generate road route"
     }
+
+    private var isBusy: Bool {
+        state == .generating || isSaving
+    }
 }
 
 private struct MapFirstSelectionSummary: View {
@@ -978,6 +1139,7 @@ private struct MapFirstSelectionSummary: View {
     let distanceMeters: Double
     let minimumDistanceMeters: Double
     let maximumDistanceMeters: Double
+    let isDisabled: Bool
     let change: () -> Void
 
     var body: some View {
@@ -990,16 +1152,19 @@ private struct MapFirstSelectionSummary: View {
                     "\(CreatePresentation.distanceSummary(selection: distanceSelection, target: distanceMeters, minimum: minimumDistanceMeters, maximum: maximumDistanceMeters)) · walking roads"
                 )
                     .font(SRTokens.font(.caption))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             SRButton(
                 title: "Change",
                 icon: nil,
                 style: .tertiary,
+                isDisabled: isDisabled,
                 action: change
             )
             .accessibilityIdentifier("create.change-source")
-            .frame(minWidth: 88)
+            .frame(width: 104)
         }
     }
 

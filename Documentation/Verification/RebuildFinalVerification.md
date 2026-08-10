@@ -16,7 +16,11 @@ a two-account CloudKit journey still require runtime evidence.
   actual distance before save instead of being silently discarded.
 - Canvas y is converted correctly to geographic north; open sketches are not forced closed.
 - Route fidelity uses arc-length sampling, local metric projection, and rotation-tolerant ordered
-  silhouette comparison. Distance fit cannot make an unrecognizable route pass.
+  silhouette comparison. Live road paths below 0.75 shape fidelity are rejected instead of being
+  labelled as the requested shape; distance fit cannot make an unrecognizable route pass.
+- A generated candidate exposes `Generate another route`. Each retry clears stale candidate state
+  and rotates the road search, while saving resets Create for the next route without discarding the
+  selected shape, distance, or location.
 - Text and Korean/English shape names create an actual `ShapeSpec`; A–Z creates an initial.
 - Single-stroke drawing is connected for free creation. Multi-stroke drawing is connected to the
   enhanced path and retains up to 16 strokes.
@@ -56,21 +60,27 @@ a two-account CloudKit journey still require runtime evidence.
 - Debug Pro UI automation enabled the override in Me, relaunched with the explicit debug flag, and
   verified that the paid multi-line Create control was unlocked without a StoreKit transaction:
   PASS.
-- Live MapKit diagnostic at Seoul City Hall produced a 5.01 km Heart candidate with 0.615
-  silhouette fidelity. Plot inspection found the heart recognisable but road-constrained, which is
-  why the production floor is 0.60 and the UI exposes the actual score and distance.
-- A fresh installed app then generated a sparse-vertex Heart candidate in about 1.9 seconds:
-  6.1 km actual distance, score 67/100, and an enabled Save action. The first review screenshot was
-  obscured by Create chrome; source now hides search/location chrome and frames the complete route
-  above the review card. A follow-up UI harness failed while enumerating the dynamic hierarchy, so
-  the corrected full-outline screenshot is not claimed as verified.
+- An earlier Live MapKit diagnostic at Seoul City Hall produced a 5.01 km Heart candidate with
+  0.615 silhouette fidelity. The former 0.60 floor admitted it, but the later installed-app visual
+  review showed that this quality band is not reliable enough; the current 0.75 gate rejects it.
+- Before tightening the fidelity gate, a fresh installed app generated two consecutive Heart
+  candidates through the explicit retry control: 6.1 km/67 and 6.7 km/71. Both complete outlines
+  stayed inside the measured map bounds and the second route differed from the first, but neither
+  was visually identifiable as a heart. They are retained as negative quality evidence, not a
+  successful Heart claim.
+- With the 0.75 fidelity gate, a fresh installed app kept the generation overlay visible throughout
+  the 3.27-second search and rejected those low-quality road paths. The complete two-line failure
+  guidance, composer, map, and tab bar remained inside the safe area with no stale route shown.
+- Focused FeatureCreate tests pass 8/8, including saved-route reset, rotated retry, and viewport
+  containment. RouteCore regression coverage now rejects a coarse polygon that the earlier 0.60
+  threshold could mislabel as a heart.
 - The monolithic scheme test run compiled and started but Xcode's test runner stalled while
   materializing workers and saving the result record. It was interrupted; a clean monolithic PASS
   is not claimed.
 
 ## Still requiring evidence
 
-- Road-valid Star/Dog/Cat/Fish output and Heart output in multiple neighborhoods.
+- A road-valid, visually identifiable Heart/Star/Dog/Cat/Fish output in multiple neighborhoods.
 - GPX/TCX import through the system document picker, followed by save and relaunch.
 - Two real iCloud accounts: invite, accept, app relaunch, challenge refresh, result reveal,
   reaction, report, and block.

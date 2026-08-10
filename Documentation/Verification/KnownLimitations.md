@@ -3,9 +3,11 @@
 - Live MapKit can only follow available walking roads. The app now rejects low-fidelity candidates,
   so an unsuitable area may honestly return no recognizable route. A route that is recognisable
   but just outside the selected distance is shown as a labelled nearby alternative.
-- The Heart live path has one successful Seoul Simulator run, but the post-generation camera
-  framing correction still needs a stable screenshot run, and the other templates need live-road
-  visual review in multiple areas.
+- The previous Seoul Heart candidates scored 67/100 and 71/100 but were not visually identifiable
+  as hearts. The current 0.75 shape-fidelity gate rejects them; at the default Seoul anchor and 5 km
+  it therefore returns no candidate. Camera containment, repeated generation, progress state, and
+  safe-area layout are verified, but a recognisable live Heart and the other templates still need
+  positive visual evidence in multiple areas.
 - Text input is a local deterministic shape-name/initial interpreter, not arbitrary generative
   geometry. Complex custom shapes use the sketch or GPX/TCX planned-route import path.
 - Image-to-shape creation is not connected.

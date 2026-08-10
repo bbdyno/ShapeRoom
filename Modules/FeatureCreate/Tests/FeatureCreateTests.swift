@@ -1,4 +1,5 @@
 import XCTest
+import CoreGraphics
 @testable import FeatureCreate
 import Domain
 import PurchaseKit
@@ -127,6 +128,61 @@ final class FeatureCreateTests: XCTestCase {
         let persisted = try await projects.projects()
         XCTAssertNotNil(saved)
         XCTAssertEqual(persisted.count, 1)
+
+        model.prepareForNextRoute()
+        XCTAssertEqual(model.selectedInput, .template)
+        XCTAssertEqual(model.state, .draft)
+        XCTAssertTrue(model.candidates.isEmpty)
+    }
+
+    @MainActor
+    func testSavedRouteResetsForAnotherGenerationAndRotatesTheRoadSearch() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("create-repeat-\(UUID())", isDirectory: true)
+        let projects = LocalRouteProjectRepository(profileScope: RouteProjectProfileScope(), storageDirectory: directory)
+        let planner = RecordingRoutePlanner()
+        let model = CreateViewModel(
+            projects: projects,
+            quota: ProjectQuotaLedger(),
+            routePlanner: planner
+        )
+
+        await model.generateLocalPreview()
+        XCTAssertNotNil(model.selectedCandidate)
+        let saved = await model.persistSelectedProject()
+        XCTAssertNotNil(saved)
+
+        model.prepareForNextRoute()
+        XCTAssertEqual(model.state, .draft)
+        XCTAssertTrue(model.candidates.isEmpty)
+        XCTAssertNil(model.selectedCandidate)
+
+        await model.generateLocalPreview()
+        XCTAssertEqual(model.state, .selected)
+        XCTAssertNotNil(model.selectedCandidate)
+        let headings = await planner.recordedHeadings()
+        XCTAssertEqual(headings, [0, 45])
+    }
+
+    @MainActor
+    func testRouteCameraRegionContainsTheFullOutlineForTheVisibleMapAspect() throws {
+        let points = [
+            try GeographicPoint(latitude: 37.50, longitude: 126.90),
+            try GeographicPoint(latitude: 37.54, longitude: 126.97),
+            try GeographicPoint(latitude: 37.46, longitude: 127.04),
+        ]
+        let region = try XCTUnwrap(
+            CreateMapViewport.region(
+                fitting: points,
+                viewportSize: CGSize(width: 390, height: 320)
+            )
+        )
+
+        for point in points {
+            XCTAssertLessThan(abs(point.latitude - region.center.latitude), region.span.latitudeDelta / 2)
+            XCTAssertLessThan(abs(point.longitude - region.center.longitude), region.span.longitudeDelta / 2)
+        }
+        XCTAssertGreaterThan(region.span.latitudeDelta, 0.08)
+        XCTAssertGreaterThan(region.span.longitudeDelta, 0.14)
     }
 }
 
@@ -144,5 +200,18 @@ private struct NearbyAlternativeTestRoutePlanner: MapRoutePlanning {
             headingDegrees: context.headingDegrees
         )
         return try await SyntheticRouteProvider(context: alternativeContext).generate(request)
+    }
+}
+
+private actor RecordingRoutePlanner: MapRoutePlanning {
+    private var headings: [Double] = []
+
+    func generate(_ request: RouteGenerationRequest, context: RoutePlanningContext) async throws -> [RouteCandidate] {
+        headings.append(context.headingDegrees)
+        return try await SyntheticRouteProvider(context: context).generate(request)
+    }
+
+    func recordedHeadings() -> [Double] {
+        headings
     }
 }

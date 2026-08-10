@@ -514,7 +514,9 @@ public struct DefaultRouteCandidateValidator: RouteCandidateValidating {
         let score = try DefaultRouteCandidateScorer().score(candidate: candidate, request: request, context: context)
         // A route that a person cannot identify is not a ShapeRoom candidate. Distance fit cannot
         // compensate for a broken silhouette.
-        guard score.shapeFidelity >= 0.60 else { return .unavailable(.invalidCandidate) }
+        guard score.shapeFidelity >= RouteQuality.minimumRecognizableShapeFidelity else {
+            return .unavailable(.invalidCandidate)
+        }
         return .feasible(score)
     }
 }
@@ -642,7 +644,7 @@ public struct MapKitRouteProvider: MapRoutePlanning {
     public init(
         waypointProjector: any WalkingRouteWaypointProjecting = DeterministicWalkingWaypointProjector(),
         legProvider: any WalkingRouteLegProviding = MapKitWalkingRouteLegProvider(),
-        minimumShapeFidelity: Double = 0.60
+        minimumShapeFidelity: Double = 0.75
     ) {
         self.waypointProjector = waypointProjector
         self.legProvider = legProvider
@@ -777,6 +779,12 @@ public struct MapKitRouteProvider: MapRoutePlanning {
         }
         return points.count >= 2 ? points : nil
     }
+}
+
+private enum RouteQuality {
+    /// Below this point live road paths routinely lose the defining corners or lobes of the
+    /// requested shape. Returning no candidate is more honest than labelling one of those paths.
+    static let minimumRecognizableShapeFidelity = 0.75
 }
 
 private extension RouteDistancePreference {
